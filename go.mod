@@ -9,23 +9,23 @@ require (
 	github.com/crewjam/saml v0.6.3
 	github.com/go-webauthn/webauthn v0.18.2
 	github.com/golang-jwt/jwt/v5 v5.3.1
-	github.com/moby/moby/api v1.56.1
+	github.com/moby/moby/api v1.57.0
 	github.com/oschwald/maxminddb-golang v1.13.1
 	github.com/pquerna/otp v1.5.0
 	github.com/russellhaering/goxmldsig v1.6.1
 	github.com/stretchr/testify v1.12.1
 	github.com/testcontainers/testcontainers-go v0.45.0
 	github.com/testcontainers/testcontainers-go/modules/postgres v0.45.0
-	github.com/xraph/chronicle v1.11.0
-	github.com/xraph/dispatch v1.9.10
-	github.com/xraph/forge v1.14.1
-	github.com/xraph/forge/extensions/auth v1.14.1
+	github.com/xraph/chronicle v1.11.2
+	github.com/xraph/dispatch v1.9.11
+	github.com/xraph/forge v1.14.3
+	github.com/xraph/forge/extensions/auth v1.14.3
 	github.com/xraph/go-utils v1.5.1
-	github.com/xraph/grove v1.10.3
-	github.com/xraph/grove/drivers/mongodriver v1.10.3
-	github.com/xraph/grove/drivers/pgdriver v1.10.3
-	github.com/xraph/grove/drivers/sqlitedriver v1.10.3
-	github.com/xraph/herald v1.10.5
+	github.com/xraph/grove v1.10.6
+	github.com/xraph/grove/drivers/mongodriver v1.10.6
+	github.com/xraph/grove/drivers/pgdriver v1.10.6
+	github.com/xraph/grove/drivers/sqlitedriver v1.10.6
+	github.com/xraph/herald v1.10.6
 	github.com/xraph/keysmith v1.9.3
 	github.com/xraph/ledger v1.9.5
 	github.com/xraph/relay v1.8.4
@@ -33,7 +33,7 @@ require (
 	github.com/xraph/vessel v1.0.8
 	github.com/xraph/warden v1.8.5
 	go.jetify.com/typeid/v2 v2.0.0-alpha.3
-	go.mongodb.org/mongo-driver/v2 v2.10.0
+	go.mongodb.org/mongo-driver/v2 v2.10.1
 	go.opentelemetry.io/otel v1.47.0
 	go.opentelemetry.io/otel/sdk v1.47.0
 	go.opentelemetry.io/otel/trace v1.47.0
