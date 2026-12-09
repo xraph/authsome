@@ -34,9 +34,12 @@ jobs:
       # the same breath.
       go-versions: '["1.27"]'
       # The shared default (v2.12.2) is built with Go 1.26 and refuses to load
-      # a module whose go directive is 1.27. v2.13.2 is the first release built
-      # with 1.27, and the smallest step from the default.
-      golangci-lint-version: 'v2.13.2'
+      # a module whose go directive is 1.27. The linter's own Go also has to
+      # read the export data of the Go this job resolves to (check-latest, so
+      # the newest 1.27 patch): v2.13.2 to v2.15.0 are built with 1.27.0 and
+      # fail on 1.27.5 with "export data version 5 is greater than maximum
+      # supported version 4". v2.16.0 is built with the current 1.27 patch.
+      golangci-lint-version: 'v2.16.0'
       os: '["ubuntu-latest"]'
       # The shared govulncheck step has no allowlist, so it only reports here.
       # The vuln job below is the one that fails the build, on any reachable
