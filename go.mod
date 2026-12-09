@@ -2,6 +2,8 @@ module github.com/xraph/authsome
 
 go 1.27.0
 
+toolchain go1.27.5
+
 // replace github.com/xraph/forge => ../../forge
 
 require (
