@@ -24,10 +24,15 @@ jobs:
     uses: xraph/workflows/.github/workflows/go-ci.yml@1fb7007e92faefba7fa820084412d853d552aad6 # v1
     with:
       # Deliberately a bare minor. The matrix job name embeds this string and the
-      # branch ruleset requires "ci / Test (ubuntu-latest, go1.26)", so pinning a
+      # branch ruleset requires "ci / Test (ubuntu-latest, go1.27)", so pinning a
       # patch here renames the job and that check can never report. The shared
       # workflow sets check-latest, so this still resolves to the newest patch.
-      go-versions: '["1.26"]'
+      #
+      # It must be at least the go directive in go.mod: the shared workflow sets
+      # GOTOOLCHAIN=local, so an older Go stops at the first command. Changing
+      # the minor renames the required check, so update the branch ruleset in
+      # the same breath.
+      go-versions: '["1.27"]'
       os: '["ubuntu-latest"]'
       # The shared govulncheck step has no allowlist, so it only reports here.
       # The vuln job below is the one that fails the build, on any reachable
