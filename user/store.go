@@ -60,3 +60,14 @@ type Store interface {
 	// with store.ErrConflict.
 	DeleteUserEmail(ctx context.Context, userID id.UserID, email string) error
 }
+
+// CanonicalEmailLookup is implemented by stores that record each address's
+// CanonicalEmail and can find the account behind an alias. It is separate
+// from Store so a custom store keeps compiling; the engine skips the alias
+// check for a store without it.
+type CanonicalEmailLookup interface {
+	// GetUserByCanonicalEmail resolves the user owning any live email whose
+	// CanonicalEmail equals canonical within (appID, envID). A nil envID
+	// matches app-wide. ErrNotFound when none.
+	GetUserByCanonicalEmail(ctx context.Context, appID id.AppID, envID id.EnvironmentID, canonical string) (*User, error)
+}

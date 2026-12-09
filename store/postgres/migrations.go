@@ -7,6 +7,7 @@ import (
 	"github.com/xraph/grove/migrate"
 
 	"github.com/xraph/authsome/id"
+	"github.com/xraph/authsome/user"
 )
 
 // Migrations is the grove migration group for the AuthSome store.
@@ -1660,5 +1661,72 @@ ALTER TABLE authsome_sessions DROP COLUMN IF EXISTS mfa_verified_at;
 				return err
 			},
 		},
+
+		// Migration: the canonical form of every email (user.CanonicalEmail),
+		// so sign-up can refuse a +tag or Gmail-dot alias of an inbox that
+		// already has an account. Not unique: an app may allow aliases, and
+		// existing data may already hold some. Backfilled in Go because the
+		// rule lives in user.CanonicalEmail, not in SQL.
+		&migrate.Migration{
+			Name:    "add_user_email_canonical",
+			Version: "20261209000010",
+			Up: func(ctx context.Context, exec migrate.Executor) error {
+				if _, err := exec.Exec(ctx, `
+ALTER TABLE authsome_user_emails ADD COLUMN IF NOT EXISTS canonical_email TEXT NOT NULL DEFAULT '';
+`); err != nil {
+					return fmt.Errorf("add canonical_email: %w", err)
+				}
+				if err := backfillCanonicalEmails(ctx, exec); err != nil {
+					return err
+				}
+				_, err := exec.Exec(ctx, `
+CREATE INDEX IF NOT EXISTS idx_authsome_user_emails_canonical
+    ON authsome_user_emails (app_id, canonical_email) WHERE deleted_at IS NULL;
+`)
+				return err
+			},
+			Down: func(ctx context.Context, exec migrate.Executor) error {
+				if _, err := exec.Exec(ctx, `DROP INDEX IF EXISTS idx_authsome_user_emails_canonical;`); err != nil {
+					return err
+				}
+				_, err := exec.Exec(ctx, `ALTER TABLE authsome_user_emails DROP COLUMN IF EXISTS canonical_email;`)
+				return err
+			},
+		},
 	)
+}
+
+// backfillCanonicalEmails stamps canonical_email on every row that has none.
+// Rows are read first and updated after, so no cursor is open during writes.
+// It only touches empty rows, so a re-run is a no-op.
+func backfillCanonicalEmails(ctx context.Context, exec migrate.Executor) error {
+	rows, err := exec.Query(ctx, `SELECT id, email FROM authsome_user_emails WHERE canonical_email = ''`)
+	if err != nil {
+		return fmt.Errorf("list emails for canonical backfill: %w", err)
+	}
+	type row struct{ id, email string }
+	var todo []row
+	for rows.Next() {
+		var r row
+		if scanErr := rows.Scan(&r.id, &r.email); scanErr != nil {
+			_ = rows.Close()
+			return fmt.Errorf("scan email row: %w", scanErr)
+		}
+		todo = append(todo, r)
+	}
+	if iterErr := rows.Err(); iterErr != nil {
+		_ = rows.Close()
+		return fmt.Errorf("iterate email rows: %w", iterErr)
+	}
+	_ = rows.Close()
+
+	for _, r := range todo {
+		if _, err := exec.Exec(ctx,
+			`UPDATE authsome_user_emails SET canonical_email = $1 WHERE id = $2`,
+			user.CanonicalEmail(r.email), r.id,
+		); err != nil {
+			return fmt.Errorf("backfill canonical email for %s: %w", r.id, err)
+		}
+	}
+	return nil
 }

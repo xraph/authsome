@@ -57,6 +57,7 @@ func RunConformance(t *testing.T, newStore Factory, skip ...string) {
 		{"UserEmailIsAppScoped", testUserEmailIsAppScoped},
 		{"UserPhoneLookupIsEnvScoped", testUserPhoneLookupIsEnvScoped},
 		{"UserEmailLookupIsEnvScoped", testUserEmailLookupIsEnvScoped},
+		{"CanonicalEmailLookup", testCanonicalEmailLookup},
 		{"UserUsernameLookupIsEnvScoped", testUserUsernameLookupIsEnvScoped},
 		{"ListUsersTotalAndFilter", testListUsersTotalAndFilter},
 		{"ListUsersEmailMetacharsAreSafe", testListUsersEmailMetacharsAreSafe},
@@ -2069,4 +2070,39 @@ func testRotateSessionKeepsRefreshHashWithoutNewToken(t *testing.T, s store.Stor
 	require.NoError(t, err, "the refresh token the client holds still resolves")
 	assert.Equal(t, seeded.ID.String(), byRefresh.ID.String())
 	assert.Equal(t, store.HashToken("acc2-"+sfx), byRefresh.TokenHash, "the access token did rotate")
+}
+
+// testCanonicalEmailLookup proves a store can find the account behind an
+// alias: an address stored as "J.Ames+news@googlemail.com" is found by the
+// canonical "james@gmail.com", inside its own app and nowhere else.
+func testCanonicalEmailLookup(t *testing.T, s store.Store) {
+	ctx := context.Background()
+	lookup, ok := s.(user.CanonicalEmailLookup)
+	require.True(t, ok, "built-in stores must implement user.CanonicalEmailLookup")
+
+	tn := seedTenant(t, s)
+	u := &user.User{
+		ID:        id.NewUserID(),
+		AppID:     tn.AppID,
+		EnvID:     tn.EnvID,
+		Email:     "J.Ames+news@googlemail.com",
+		CreatedAt: now(),
+		UpdatedAt: now(),
+	}
+	require.NoError(t, s.CreateUserWithPrimaryEmail(ctx, u, user.NewPrimaryEmail(u, "password")))
+
+	got, err := lookup.GetUserByCanonicalEmail(ctx, tn.AppID, id.Nil, "james@gmail.com")
+	require.NoError(t, err)
+	assert.Equal(t, u.ID.String(), got.ID.String())
+
+	got, err = lookup.GetUserByCanonicalEmail(ctx, tn.AppID, tn.EnvID, "james@gmail.com")
+	require.NoError(t, err)
+	assert.Equal(t, u.ID.String(), got.ID.String(), "an env-scoped lookup finds it too")
+
+	_, err = lookup.GetUserByCanonicalEmail(ctx, tn.AppID, id.Nil, "someone@gmail.com")
+	assert.ErrorIs(t, err, store.ErrNotFound)
+
+	other := seedTenant(t, s)
+	_, err = lookup.GetUserByCanonicalEmail(ctx, other.AppID, id.Nil, "james@gmail.com")
+	assert.ErrorIs(t, err, store.ErrNotFound, "canonical lookup must not cross apps")
 }

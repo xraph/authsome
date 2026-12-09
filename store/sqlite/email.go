@@ -21,17 +21,20 @@ import (
 type UserEmailModel struct {
 	grove.BaseModel `grove:"table:authsome_user_emails,alias:ue"`
 
-	ID        string       `grove:"id,pk"`
-	UserID    string       `grove:"user_id,notnull"`
-	AppID     string       `grove:"app_id,notnull"`
-	EnvID     string       `grove:"env_id,notnull"`
-	Email     string       `grove:"email,notnull"`
-	Verified  bool         `grove:"verified"`
-	IsPrimary bool         `grove:"is_primary"`
-	Source    string       `grove:"source"`
-	CreatedAt time.Time    `grove:"created_at,notnull,default:now()"`
-	UpdatedAt time.Time    `grove:"updated_at,notnull,default:now()"`
-	DeletedAt sql.NullTime `grove:"deleted_at"`
+	ID     string `grove:"id,pk"`
+	UserID string `grove:"user_id,notnull"`
+	AppID  string `grove:"app_id,notnull"`
+	EnvID  string `grove:"env_id,notnull"`
+	Email  string `grove:"email,notnull"`
+	// CanonicalEmail is user.CanonicalEmail(Email): the inbox the address
+	// delivers to, so a +tag or Gmail-dot alias of a taken inbox can be found.
+	CanonicalEmail string       `grove:"canonical_email,notnull"`
+	Verified       bool         `grove:"verified"`
+	IsPrimary      bool         `grove:"is_primary"`
+	Source         string       `grove:"source"`
+	CreatedAt      time.Time    `grove:"created_at,notnull,default:now()"`
+	UpdatedAt      time.Time    `grove:"updated_at,notnull,default:now()"`
+	DeletedAt      sql.NullTime `grove:"deleted_at"`
 }
 
 func toUserEmail(m *UserEmailModel) (*user.UserEmail, error) {
@@ -72,16 +75,18 @@ func toUserEmail(m *UserEmailModel) (*user.UserEmail, error) {
 func fromUserEmail(e *user.UserEmail) *UserEmailModel {
 	now := time.Now()
 	m := &UserEmailModel{
-		ID:        e.ID.String(),
-		UserID:    e.UserID.String(),
-		AppID:     e.AppID.String(),
-		EnvID:     e.EnvID.String(),
-		Email:     user.NormalizeEmail(e.Email),
-		Verified:  e.Verified,
-		IsPrimary: e.IsPrimary,
-		Source:    e.Source,
-		CreatedAt: e.CreatedAt,
-		UpdatedAt: e.UpdatedAt,
+		ID:     e.ID.String(),
+		UserID: e.UserID.String(),
+		AppID:  e.AppID.String(),
+		EnvID:  e.EnvID.String(),
+		Email:  user.NormalizeEmail(e.Email),
+		// Always derived from Email, never taken from the caller.
+		CanonicalEmail: user.CanonicalEmail(e.Email),
+		Verified:       e.Verified,
+		IsPrimary:      e.IsPrimary,
+		Source:         e.Source,
+		CreatedAt:      e.CreatedAt,
+		UpdatedAt:      e.UpdatedAt,
 	}
 	if m.ID == "" {
 		m.ID = id.NewUserEmailID().String()
@@ -134,6 +139,29 @@ func (s *Store) GetUserByAnyEmail(ctx context.Context, appID id.AppID, envID id.
 		Where("app_id = ?", appID.String()).
 		Where("email = ?", user.NormalizeEmail(email)).
 		Where("deleted_at IS NULL")
+	if !envID.IsNil() {
+		q = q.Where("env_id = ?", envID.String())
+	}
+	if err := q.Scan(ctx); err != nil {
+		return nil, sqliteError(err)
+	}
+	uid, err := id.ParseUserID(m.UserID)
+	if err != nil {
+		return nil, err
+	}
+	return s.GetUser(ctx, uid)
+}
+
+// GetUserByCanonicalEmail resolves the user owning any live email whose
+// canonical form equals canonical within (appID, envID). A nil envID matches
+// app-wide.
+func (s *Store) GetUserByCanonicalEmail(ctx context.Context, appID id.AppID, envID id.EnvironmentID, canonical string) (*user.User, error) {
+	m := new(UserEmailModel)
+	q := s.sdb.NewSelect(m).
+		Where("app_id = ?", appID.String()).
+		Where("canonical_email = ?", canonical).
+		Where("deleted_at IS NULL").
+		Limit(1)
 	if !envID.IsNil() {
 		q = q.Where("env_id = ?", envID.String())
 	}
