@@ -17,6 +17,7 @@ import (
 	"github.com/xraph/authsome/bridge"
 	"github.com/xraph/authsome/id"
 	"github.com/xraph/authsome/internal/secutil"
+	"github.com/xraph/authsome/store"
 	"github.com/xraph/authsome/store/memory"
 
 	"github.com/xraph/keysmith"
@@ -28,7 +29,19 @@ import (
 
 func newTestEngine(t *testing.T, opts ...authsome.Option) (*authsome.Engine, *memory.Store) {
 	t.Helper()
-	s := memory.New()
+	return newTestEngineWith(t, memory.New(), opts...)
+}
+
+// newTestEngineOver is newTestEngine with the engine running on wrapped, a
+// store built over s (for instance one that hides or fails a method). The
+// platform app is seeded in s.
+func newTestEngineOver(t *testing.T, s *memory.Store, wrapped store.Store, opts ...authsome.Option) (*authsome.Engine, *memory.Store) {
+	t.Helper()
+	return newTestEngineWith(t, s, append([]authsome.Option{authsome.WithStore(wrapped)}, opts...)...)
+}
+
+func newTestEngineWith(t *testing.T, s *memory.Store, opts ...authsome.Option) (*authsome.Engine, *memory.Store) {
+	t.Helper()
 
 	// Seed the platform app at the canonical test AppID BEFORE
 	// engine.Start, so bootstrap adopts it via slug "platform" and

@@ -3,13 +3,18 @@ package authsome_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/xraph/authsome/account"
+	"github.com/xraph/authsome/id"
 	"github.com/xraph/authsome/settings"
+	"github.com/xraph/authsome/store"
+	"github.com/xraph/authsome/store/memory"
+	"github.com/xraph/authsome/user"
 )
 
 const aliasTestPassword = "Secure-P@ssword-91"
@@ -78,4 +83,38 @@ func TestSignUpPasswordless_RefusesAnAliasOfAnExistingInbox(t *testing.T) {
 
 	_, err = eng.SignUpPasswordless(ctx, &account.SignUpRequest{AppID: testAppID(t), Email: "james+2@example.com"})
 	assert.ErrorIs(t, err, account.ErrEmailTaken)
+}
+
+// storeWithoutCanonicalLookup hides GetUserByCanonicalEmail: embedding the
+// interface promotes only store.Store's methods, the way a custom store
+// written before the alias check looks.
+type storeWithoutCanonicalLookup struct{ store.Store }
+
+func TestSignUp_StoreWithoutCanonicalLookupSkipsTheAliasCheck(t *testing.T) {
+	inner := memory.New()
+	eng, _ := newTestEngineOver(t, inner, &storeWithoutCanonicalLookup{Store: inner})
+	ctx := context.Background()
+
+	_, _, err := eng.SignUp(ctx, &account.SignUpRequest{AppID: testAppID(t), Email: "james@example.com", Password: aliasTestPassword})
+	require.NoError(t, err)
+	_, _, err = eng.SignUp(ctx, &account.SignUpRequest{AppID: testAppID(t), Email: "james+1@example.com", Password: aliasTestPassword})
+	assert.NoError(t, err, "a custom store keeps working; it just has no alias check")
+}
+
+// failingCanonicalLookup is a store whose canonical lookup is down.
+type failingCanonicalLookup struct{ *memory.Store }
+
+var errCanonicalLookupDown = errors.New("canonical lookup is down")
+
+func (failingCanonicalLookup) GetUserByCanonicalEmail(context.Context, id.AppID, id.EnvironmentID, string) (*user.User, error) {
+	return nil, errCanonicalLookupDown
+}
+
+func TestSignUp_AFailedAliasLookupRefusesTheSignUp(t *testing.T) {
+	inner := memory.New()
+	eng, _ := newTestEngineOver(t, inner, failingCanonicalLookup{Store: inner})
+
+	_, _, err := eng.SignUp(context.Background(), &account.SignUpRequest{AppID: testAppID(t), Email: "james@example.com", Password: aliasTestPassword})
+	require.ErrorIs(t, err, errCanonicalLookupDown, "fail closed: a lookup that could not run does not let the sign-up through")
+	assert.NotErrorIs(t, err, account.ErrEmailTaken, "and it is not reported as a taken email")
 }
