@@ -27,7 +27,7 @@ import (
 // newBootstrapEngine creates an engine with bootstrap enabled so that the
 // platform app and roles are created, platformAppID is set, and sign-ups
 // can trigger promoteFirstUserToOwner.
-func newBootstrapEngine(t *testing.T, bootstrapOpts ...authsome.BootstrapOption) (*authsome.Engine, *memory.Store) { //nolint:unparam // store return retained for future tests
+func newBootstrapEngine(t *testing.T, bootstrapOpts ...authsome.BootstrapOption) (*authsome.Engine, *memory.Store) {
 	t.Helper()
 	s := memory.New()
 	w, err := warden.NewEngine(warden.WithStore(wardenmem.New()))
