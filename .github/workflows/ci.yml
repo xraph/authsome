@@ -33,6 +33,10 @@ jobs:
       # the minor renames the required check, so update the branch ruleset in
       # the same breath.
       go-versions: '["1.27"]'
+      # The shared default (v2.12.2) is built with Go 1.26 and refuses to load
+      # a module whose go directive is 1.27. v2.13.2 is the first release built
+      # with 1.27, and the smallest step from the default.
+      golangci-lint-version: 'v2.13.2'
       os: '["ubuntu-latest"]'
       # The shared govulncheck step has no allowlist, so it only reports here.
       # The vuln job below is the one that fails the build, on any reachable
