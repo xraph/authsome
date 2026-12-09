@@ -1278,17 +1278,23 @@ func init() {
 				if !ok {
 					return fmt.Errorf("expected mongomigrate executor, got %T", exec)
 				}
-				// The validator is generated from userEmailModel; refresh it so
-				// documents carrying canonical_email are accepted.
-				if err := mexec.RefreshValidator(ctx, (*userEmailModel)(nil)); err != nil {
-					return err
+				steps := []func() error{
+					// The validator is generated from userEmailModel; refresh it
+					// so documents carrying canonical_email are accepted.
+					func() error { return mexec.RefreshValidator(ctx, (*userEmailModel)(nil)) },
+					func() error { return backfillCanonicalEmails(ctx, mexec.DB().Collection(colUserEmails)) },
+					func() error {
+						return mexec.CreateIndexes(ctx, colUserEmails, []mongo.IndexModel{
+							{Keys: bson.D{{Key: "app_id", Value: 1}, {Key: "canonical_email", Value: 1}}},
+						})
+					},
 				}
-				if err := backfillCanonicalEmails(ctx, mexec); err != nil {
-					return err
+				for _, step := range steps {
+					if err := step(); err != nil {
+						return err
+					}
 				}
-				return mexec.CreateIndexes(ctx, colUserEmails, []mongo.IndexModel{
-					{Keys: bson.D{{Key: "app_id", Value: 1}, {Key: "canonical_email", Value: 1}}},
-				})
+				return nil
 			},
 			Down: func(_ context.Context, _ migrate.Executor) error { return nil },
 		},
@@ -1405,10 +1411,16 @@ var envScopedCollections = []string{
 	colAPIKeys,
 }
 
+// canonicalBackfillColl is the part of *mongo.Collection the backfill uses,
+// so a test can make each call fail.
+type canonicalBackfillColl interface {
+	Find(ctx context.Context, filter any, opts ...options.Lister[options.FindOptions]) (*mongo.Cursor, error)
+	UpdateByID(ctx context.Context, id any, update any, opts ...options.Lister[options.UpdateOneOptions]) (*mongo.UpdateResult, error)
+}
+
 // backfillCanonicalEmails stamps canonical_email on every email document that
 // lacks it. It only touches documents without one, so a re-run is a no-op.
-func backfillCanonicalEmails(ctx context.Context, mexec *mongomigrate.Executor) error {
-	coll := mexec.DB().Collection(colUserEmails)
+func backfillCanonicalEmails(ctx context.Context, coll canonicalBackfillColl) error {
 	missing := bson.M{"$or": bson.A{
 		bson.M{"canonical_email": bson.M{"$exists": false}},
 		bson.M{"canonical_email": ""},

@@ -385,11 +385,10 @@ var (
 
 // registerCoreSessionSettings registers all core session settings under the "session" namespace.
 func registerCoreSessionSettings(m *settings.Manager) error {
-	if err := settings.RegisterTyped(m, "auth", SettingRequireEmailVerification); err != nil {
-		return err
-	}
-	if err := settings.RegisterTyped(m, "auth", SettingBlockEmailAliases); err != nil {
-		return err
+	for _, def := range []settings.DefinitionTyped[bool]{SettingRequireEmailVerification, SettingBlockEmailAliases} {
+		if err := settings.RegisterTyped(m, "auth", def); err != nil {
+			return err
+		}
 	}
 	if err := settings.RegisterTyped(m, "session", SettingTokenTTLSeconds); err != nil {
 		return err

@@ -2102,6 +2102,10 @@ func testCanonicalEmailLookup(t *testing.T, s store.Store) {
 	_, err = lookup.GetUserByCanonicalEmail(ctx, tn.AppID, id.Nil, "someone@gmail.com")
 	assert.ErrorIs(t, err, store.ErrNotFound)
 
+	sibling := seedSiblingEnv(t, s, tn)
+	_, err = lookup.GetUserByCanonicalEmail(ctx, sibling.AppID, sibling.EnvID, "james@gmail.com")
+	assert.ErrorIs(t, err, store.ErrNotFound, "an env-scoped lookup must not reach a sibling environment")
+
 	other := seedTenant(t, s)
 	_, err = lookup.GetUserByCanonicalEmail(ctx, other.AppID, id.Nil, "james@gmail.com")
 	assert.ErrorIs(t, err, store.ErrNotFound, "canonical lookup must not cross apps")

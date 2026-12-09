@@ -24,6 +24,8 @@ func TestRegisterCoreSessionSettings_AllRegistered(t *testing.T) {
 		keys[d.Key] = true
 	}
 
+	assert.True(t, keys["auth.block_email_aliases"], "the email alias check should be registered")
+
 	// Existing settings
 	assert.True(t, keys["session.token_ttl_seconds"], "token TTL should be registered")
 	assert.True(t, keys["session.refresh_token_ttl_seconds"], "refresh token TTL should be registered")
@@ -148,4 +150,14 @@ func TestSettingResourceIdentifier_Validation(t *testing.T) {
 			assert.Contains(t, err.Error(), tc.wantErr)
 		})
 	}
+}
+
+// Registering into a manager that already holds the keys fails on the first
+// one rather than half-registering.
+func TestRegisterCoreSessionSettings_RefusesASecondRegistration(t *testing.T) {
+	mgr := settings.NewManager(nil, log.NewNoopLogger())
+	require.NoError(t, registerCoreSessionSettings(mgr))
+
+	err := registerCoreSessionSettings(mgr)
+	assert.ErrorIs(t, err, settings.ErrKeyAlreadyRegistered)
 }

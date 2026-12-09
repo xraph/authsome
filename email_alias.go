@@ -13,21 +13,15 @@ import (
 )
 
 // emailAliasesBlocked reports whether appID refuses sign-ups from an alias of
-// an inbox that already has an account. It defaults to on, and a settings
-// lookup that fails keeps it on.
+// an inbox that already has an account. It defaults to on, and settings.Get
+// answers with that default when the lookup fails, so an outage keeps the
+// check on.
 func (e *Engine) emailAliasesBlocked(ctx context.Context, appID id.AppID) bool {
-	mgr := e.Settings()
-	if mgr == nil {
-		return true
-	}
 	opts := settings.ResolveOpts{}
 	if appID.Prefix() != "" {
 		opts.AppID = appID.String()
 	}
-	on, err := settings.Get(ctx, mgr, SettingBlockEmailAliases, opts)
-	if err != nil {
-		return true
-	}
+	on, _ := settings.Get(ctx, e.Settings(), SettingBlockEmailAliases, opts) //nolint:errcheck // on error Get returns the default, which is on
 	return on
 }
 
