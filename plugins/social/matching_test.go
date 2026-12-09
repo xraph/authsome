@@ -173,3 +173,49 @@ func TestResolve_NewUser_SeedsAllVerifiedEmails(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, got.ID.String(), conn.UserID.String())
 }
+
+// An account whose owner proved the inbox after signing up has
+// EmailVerified on the user and, before authsome synced the two, an email
+// row still marked unverified. A verified provider email must link to it,
+// not make a second account with no email.
+func TestResolve_VerifiedUserWithStaleEmailRow_LinksExistingAccount(t *testing.T) {
+	ctx := context.Background()
+	p, ms := newResolveTestPlugin(t)
+	appID, envID := id.NewAppID(), id.NewEnvironmentID()
+
+	existing := &user.User{ID: id.NewUserID(), AppID: appID, EnvID: envID, Email: "a@x.com", EmailVerified: true}
+	require.NoError(t, ms.CreateUserWithPrimaryEmail(ctx, existing, &user.UserEmail{
+		ID: id.NewUserEmailID(), UserID: existing.ID, AppID: appID, EnvID: envID,
+		Email: "a@x.com", Verified: false, IsPrimary: true, Source: "signup",
+	}))
+
+	pu := &ProviderUser{
+		ProviderUserID: "g-1", Email: "a@x.com", EmailVerified: true,
+		Emails: []ProviderEmail{{Email: "a@x.com", Verified: true, Primary: true}},
+	}
+	got, err := p.resolveUserForCallback(ctx, appID, envID, "google", pu, tok(), signUpClient{})
+	require.NoError(t, err)
+	assert.Equal(t, existing.ID.String(), got.ID.String(), "must link to the existing account")
+}
+
+// An account that never proved its inbox still isn't linked: anyone can
+// sign up with an address they don't own.
+func TestResolve_UnverifiedUser_NotLinked(t *testing.T) {
+	ctx := context.Background()
+	p, ms := newResolveTestPlugin(t)
+	appID, envID := id.NewAppID(), id.NewEnvironmentID()
+
+	squatter := &user.User{ID: id.NewUserID(), AppID: appID, EnvID: envID, Email: "a@x.com"}
+	require.NoError(t, ms.CreateUserWithPrimaryEmail(ctx, squatter, &user.UserEmail{
+		ID: id.NewUserEmailID(), UserID: squatter.ID, AppID: appID, EnvID: envID,
+		Email: "a@x.com", Verified: false, IsPrimary: true, Source: "signup",
+	}))
+
+	pu := &ProviderUser{
+		ProviderUserID: "g-2", Email: "a@x.com", EmailVerified: true,
+		Emails: []ProviderEmail{{Email: "a@x.com", Verified: true, Primary: true}},
+	}
+	got, err := p.resolveUserForCallback(ctx, appID, envID, "google", pu, tok(), signUpClient{})
+	require.NoError(t, err)
+	assert.NotEqual(t, squatter.ID.String(), got.ID.String(), "must not link to an unproven account")
+}
