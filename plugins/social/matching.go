@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/xraph/authsome/internal/mask"
@@ -78,13 +79,25 @@ func (p *Plugin) resolveUserForCallback(ctx context.Context, appID id.AppID, env
 	var matched *user.User
 	for _, pe := range pu.VerifiedEmails() {
 		rec, recErr := p.store.GetUserEmailRecord(ctx, appID, envID, pe.Email)
-		if recErr != nil || rec == nil || !rec.Verified {
-			// Not found, or the stored address isn't verified -> never link.
+		if recErr != nil || rec == nil {
 			continue
 		}
 		cand, getErr := p.store.GetUser(ctx, rec.UserID)
 		if getErr != nil {
 			continue
+		}
+		if !rec.Verified {
+			// A stored address that was never proved -> never link. An
+			// account whose owner proved this, their primary address,
+			// counts: before authsome kept the two in step, verifying set
+			// only the user's EmailVerified, and the row stayed unverified.
+			if !rec.IsPrimary || !cand.EmailVerified || !strings.EqualFold(cand.Email, rec.Email) {
+				continue
+			}
+			if err := p.store.MarkUserEmailVerified(ctx, cand.ID, rec.Email); err != nil && p.logger != nil {
+				p.logger.Warn("social: mark stale email row verified",
+					log.String("user_id", cand.ID.String()), log.String("error", err.Error()))
+			}
 		}
 		switch {
 		case matched == nil:

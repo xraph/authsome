@@ -87,3 +87,26 @@ func TestLinkableExistingUser_NoMatchCreatesFresh(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, got)
 }
+
+// A password account whose owner proved the inbox after signing up has
+// EmailVerified on the user and, before authsome synced the two, an email
+// row still marked unverified. SSO links to it.
+func TestLinkableExistingUser_LinksVerifiedUserWithStaleEmailRow(t *testing.T) {
+	s := memory.New()
+	p := New()
+	p.SetStore(s)
+	appID, envID := id.NewAppID(), id.NewEnvironmentID()
+
+	u := seedUserWithEmail(t, s, appID, envID, "member@example.org", false, "own-password-hash")
+	u.EmailVerified = true
+	require.NoError(t, s.UpdateUser(context.Background(), u))
+
+	got, err := p.linkableExistingUser(context.Background(), appID, envID, "member@example.org")
+
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	assert.Equal(t, u.ID, got.ID)
+	rec, err := s.GetUserEmailRecord(context.Background(), appID, envID, "member@example.org")
+	require.NoError(t, err)
+	assert.True(t, rec.Verified, "the stale row is marked verified on link")
+}

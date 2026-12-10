@@ -1899,6 +1899,7 @@ func (e *Engine) VerifyEmail(ctx context.Context, token string) error {
 	if updateErr := e.store.UpdateUser(ctx, u); updateErr != nil {
 		return fmt.Errorf("authsome: update user: %w", updateErr)
 	}
+	e.markEmailRowVerified(ctx, u)
 	e.promoteVerifiedOwner(ctx, u)
 
 	e.hooks.Emit(ctx, &hook.Event{
@@ -2040,6 +2041,7 @@ func (e *Engine) VerifyEmailCode(ctx context.Context, userID id.UserID, code str
 	if updateErr := e.store.UpdateUser(ctx, u); updateErr != nil {
 		return fmt.Errorf("authsome: update user: %w", updateErr)
 	}
+	e.markEmailRowVerified(ctx, u)
 	e.promoteVerifiedOwner(ctx, u)
 
 	e.hooks.Emit(ctx, &hook.Event{
@@ -2069,7 +2071,12 @@ func (e *Engine) VerifyEmailCode(ctx context.Context, userID id.UserID, code str
 // does, and emits the same email-verified hook and relay event. A user
 // whose email is already verified is left as it is.
 func (e *Engine) MarkEmailVerified(ctx context.Context, u *user.User) error {
-	if u == nil || u.EmailVerified {
+	if u == nil {
+		return nil
+	}
+	if u.EmailVerified {
+		// The row may predate the two being kept in step.
+		e.markEmailRowVerified(ctx, u)
 		return nil
 	}
 	u.EmailVerified = true
@@ -2077,6 +2084,7 @@ func (e *Engine) MarkEmailVerified(ctx context.Context, u *user.User) error {
 	if err := e.store.UpdateUser(ctx, u); err != nil {
 		return fmt.Errorf("authsome: update user: %w", err)
 	}
+	e.markEmailRowVerified(ctx, u)
 	e.promoteVerifiedOwner(ctx, u)
 
 	e.hooks.Emit(ctx, &hook.Event{
@@ -2559,6 +2567,22 @@ func (e *Engine) EnsureDefaultRole(ctx context.Context, appID id.AppID, userID i
 		UserID: userID.String(),
 		RoleID: role.ID,
 	})
+}
+
+// markEmailRowVerified marks u's primary address verified in the user's
+// email set, matching u.EmailVerified. Social and SSO sign-in link an
+// existing account only through a verified row, so a row left unverified
+// after the inbox was proved turned a Google sign-in into a second,
+// emailless account. Best effort: a user with no row (one created before
+// email sets existed) is left alone, and a failure is logged.
+func (e *Engine) markEmailRowVerified(ctx context.Context, u *user.User) {
+	if u == nil || u.Email == "" {
+		return
+	}
+	if err := e.store.MarkUserEmailVerified(ctx, u.ID, u.Email); err != nil && !errors.Is(err, store.ErrNotFound) && e.logger != nil {
+		e.logger.Warn("authsome: mark email row verified",
+			log.String("user_id", u.ID.String()), log.String("error", err.Error()))
+	}
 }
 
 // promoteVerifiedOwner grants the platform-owner role to a user whose email

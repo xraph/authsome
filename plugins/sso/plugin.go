@@ -1268,6 +1268,15 @@ func (p *Plugin) linkableExistingUser(ctx context.Context, appID id.AppID, envID
 	if recErr == nil && rec != nil && rec.Verified {
 		return u, nil // email already verified — safe to link
 	}
+	// The owner proved this, their primary address, but the row predates
+	// authsome keeping it in step with users.email_verified. Safe to link;
+	// mark the row so it is right from now on.
+	if recErr == nil && rec != nil && rec.IsPrimary && u.EmailVerified && strings.EqualFold(u.Email, email) {
+		if verr := p.store.MarkUserEmailVerified(ctx, u.ID, email); verr != nil && p.logger != nil {
+			p.logger.Warn("sso: mark stale email row verified failed", log.String("error", verr.Error()))
+		}
+		return u, nil
+	}
 	// The email is unverified. Linking SSO to an unverified pre-existing account
 	// is an account-takeover risk ONLY when that account carries a password
 	// credential an attacker could have set (a self-registration): the attacker
