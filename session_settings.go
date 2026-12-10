@@ -35,6 +35,20 @@ var (
 		settings.WithHelpText("When enabled, users must verify their email before signing in."),
 		settings.WithOrder(5),
 	)
+
+	// SettingBlockEmailAliases refuses a sign-up whose address is an alias of
+	// an inbox that already has an account: "you+1@example.com" when
+	// "you@example.com" exists, or Gmail's dotted spellings. See
+	// user.CanonicalEmail for exactly what counts as the same inbox.
+	SettingBlockEmailAliases = settings.Define("auth.block_email_aliases", true,
+		settings.WithDisplayName("Block Email Aliases"),
+		settings.WithDescription("Refuse sign-ups from a +tag or Gmail-dot alias of an address that already has an account"),
+		settings.WithCategory("Authentication"),
+		settings.WithScopes(settings.ScopeGlobal, settings.ScopeApp),
+		settings.WithEnforceable(),
+		settings.WithHelpText("When enabled, one inbox gets one account: you+1@example.com cannot sign up if you@example.com already has. Turn off for products where a +alias is a legitimate second account."),
+		settings.WithOrder(6),
+	)
 )
 
 // Category: Token Lifetimes
@@ -371,8 +385,10 @@ var (
 
 // registerCoreSessionSettings registers all core session settings under the "session" namespace.
 func registerCoreSessionSettings(m *settings.Manager) error {
-	if err := settings.RegisterTyped(m, "auth", SettingRequireEmailVerification); err != nil {
-		return err
+	for _, def := range []settings.DefinitionTyped[bool]{SettingRequireEmailVerification, SettingBlockEmailAliases} {
+		if err := settings.RegisterTyped(m, "auth", def); err != nil {
+			return err
+		}
 	}
 	if err := settings.RegisterTyped(m, "session", SettingTokenTTLSeconds); err != nil {
 		return err

@@ -43,19 +43,24 @@ func (e *LockedError) RetryAfter(now time.Time) int {
 var (
 	ErrInvalidCredentials = errors.New("account: invalid credentials")
 	ErrEmailTaken         = errors.New("account: email already taken")
-	ErrUsernameTaken      = errors.New("account: username already taken")
-	ErrUserBanned         = errors.New("account: user is banned")
-	ErrAccountLocked      = errors.New("account: account temporarily locked due to too many failed attempts")
-	ErrSessionExpired     = errors.New("account: session expired")
-	ErrWeakPassword       = errors.New("account: password does not meet requirements")
-	ErrPasswordExpired    = errors.New("account: password has expired and must be changed")
-	ErrPasswordReused     = errors.New("account: password was recently used and cannot be reused")
-	ErrEmailNotVerified   = errors.New("account: email address must be verified before signing in")
-	ErrTooManyAttempts    = errors.New("account: too many verification attempts; request a new code")
-	ErrRateLimited        = errors.New("account: too many attempts for this identifier; try again later")
-	ErrMFARequired        = errors.New("account: MFA challenge required to complete sign-in")
-	ErrSignUpDisabled     = errors.New("account: sign-up is disabled for this application")
-	ErrSignUpRefused      = errors.New("account: sign-up was refused")
+	// ErrEmailAliasTaken is an address that is an alias (a "+tag", or Gmail's
+	// ignored dots) of an inbox that already has an account. It wraps
+	// ErrEmailTaken, so every caller that handles a taken email handles this
+	// the same way, enumeration-safe responses included.
+	ErrEmailAliasTaken  = fmt.Errorf("account: an account already uses this inbox: %w", ErrEmailTaken)
+	ErrUsernameTaken    = errors.New("account: username already taken")
+	ErrUserBanned       = errors.New("account: user is banned")
+	ErrAccountLocked    = errors.New("account: account temporarily locked due to too many failed attempts")
+	ErrSessionExpired   = errors.New("account: session expired")
+	ErrWeakPassword     = errors.New("account: password does not meet requirements")
+	ErrPasswordExpired  = errors.New("account: password has expired and must be changed")
+	ErrPasswordReused   = errors.New("account: password was recently used and cannot be reused")
+	ErrEmailNotVerified = errors.New("account: email address must be verified before signing in")
+	ErrTooManyAttempts  = errors.New("account: too many verification attempts; request a new code")
+	ErrRateLimited      = errors.New("account: too many attempts for this identifier; try again later")
+	ErrMFARequired      = errors.New("account: MFA challenge required to complete sign-in")
+	ErrSignUpDisabled   = errors.New("account: sign-up is disabled for this application")
+	ErrSignUpRefused    = errors.New("account: sign-up was refused")
 )
 
 // PasswordPolicy configures password validation rules.

@@ -3,6 +3,34 @@
 Release notes for the Go module. The GitHub release also lists every commit
 since the last tag; this file says what changes for you when you upgrade.
 
+## Unreleased
+
+This release adds one migration: email rows gain a `canonical_email` column
+(postgres and SQLite TEXT NOT NULL DEFAULT ''; mongo refreshes the
+collection validator) with a non-unique `(app_id, canonical_email)` index.
+Existing rows are backfilled during the migration.
+
+### Sign-up
+
+- One inbox, one account. Sign-up refuses an address that is an alias of
+  an inbox that already has an account: a `+tag` (`you+1@example.com` when
+  `you@example.com` exists, or the other way round), and for Gmail the
+  ignored dots and the `googlemail.com` spelling. Dots on other domains are
+  real characters and are left alone. The refusal is
+  `account.ErrEmailAliasTaken`, which wraps `account.ErrEmailTaken`, so it
+  gets the same enumeration-safe response as a taken address.
+- The new setting `auth.block_email_aliases` (default on, global or per
+  app) turns the check off for products where a `+alias` is a legitimate
+  second account.
+- Mail still goes to the address exactly as typed. `user.CanonicalEmail`
+  is used only to detect duplicates.
+- A custom store keeps compiling: the lookup is the optional
+  `user.CanonicalEmailLookup` interface, and a store without it skips the
+  check. All four built-in stores implement it.
+- Social and SSO first sign-ins are not checked. They have no password
+  account to duplicate, and the identity provider has already proven the
+  inbox.
+
 ## v1.12.2 (unreleased)
 
 No migrations.

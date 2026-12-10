@@ -46,3 +46,33 @@ func NewPrimaryEmail(u *User, source string) *UserEmail {
 		Source:    source,
 	}
 }
+
+// CanonicalEmail reduces an address to the inbox it delivers to, so aliases
+// of one inbox compare equal. On top of NormalizeEmail it drops a "+tag" from
+// the local part (plus addressing, honoured by Gmail, Outlook, iCloud,
+// Fastmail, Proton and most hosts) and, for Gmail, the dots Gmail ignores and
+// the googlemail.com spelling of the domain. Dots elsewhere are kept: other
+// hosts treat "j.ames" and "james" as different mailboxes.
+//
+// It is for detecting duplicates only. Mail still goes to the address as the
+// person typed it.
+func CanonicalEmail(email string) string {
+	norm := NormalizeEmail(email)
+	at := strings.LastIndexByte(norm, '@')
+	if at <= 0 || at == len(norm)-1 {
+		return norm
+	}
+	local, domain := norm[:at], norm[at+1:]
+	if plus := strings.IndexByte(local, '+'); plus > 0 {
+		local = local[:plus]
+	}
+	if domain == "googlemail.com" {
+		domain = "gmail.com"
+	}
+	if domain == "gmail.com" {
+		if stripped := strings.ReplaceAll(local, ".", ""); stripped != "" {
+			local = stripped
+		}
+	}
+	return local + "@" + domain
+}

@@ -1266,6 +1266,38 @@ func init() {
 			},
 			Down: func(_ context.Context, _ migrate.Executor) error { return nil },
 		},
+		// Migration: the canonical form of every email (user.CanonicalEmail),
+		// so sign-up can refuse a +tag or Gmail-dot alias of an inbox that
+		// already has an account. The index is not unique: an app may allow
+		// aliases, and existing data may already hold some.
+		&migrate.Migration{
+			Name:    "add_user_email_canonical",
+			Version: "20261209000010",
+			Up: func(ctx context.Context, exec migrate.Executor) error {
+				mexec, ok := exec.(*mongomigrate.Executor)
+				if !ok {
+					return fmt.Errorf("expected mongomigrate executor, got %T", exec)
+				}
+				steps := []func() error{
+					// The validator is generated from userEmailModel; refresh it
+					// so documents carrying canonical_email are accepted.
+					func() error { return mexec.RefreshValidator(ctx, (*userEmailModel)(nil)) },
+					func() error { return backfillCanonicalEmails(ctx, mexec.DB().Collection(colUserEmails)) },
+					func() error {
+						return mexec.CreateIndexes(ctx, colUserEmails, []mongo.IndexModel{
+							{Keys: bson.D{{Key: "app_id", Value: 1}, {Key: "canonical_email", Value: 1}}},
+						})
+					},
+				}
+				for _, step := range steps {
+					if err := step(); err != nil {
+						return err
+					}
+				}
+				return nil
+			},
+			Down: func(_ context.Context, _ migrate.Executor) error { return nil },
+		},
 	)
 }
 
@@ -1377,4 +1409,39 @@ var envScopedCollections = []string{
 	colWebhooks,
 	colNotifications,
 	colAPIKeys,
+}
+
+// canonicalBackfillColl is the part of *mongo.Collection the backfill uses,
+// so a test can make each call fail.
+type canonicalBackfillColl interface {
+	Find(ctx context.Context, filter any, opts ...options.Lister[options.FindOptions]) (*mongo.Cursor, error)
+	UpdateByID(ctx context.Context, id any, update any, opts ...options.Lister[options.UpdateOneOptions]) (*mongo.UpdateResult, error)
+}
+
+// backfillCanonicalEmails stamps canonical_email on every email document that
+// lacks it. It only touches documents without one, so a re-run is a no-op.
+func backfillCanonicalEmails(ctx context.Context, coll canonicalBackfillColl) error {
+	missing := bson.M{"$or": bson.A{
+		bson.M{"canonical_email": bson.M{"$exists": false}},
+		bson.M{"canonical_email": ""},
+	}}
+	cur, err := coll.Find(ctx, missing)
+	if err != nil {
+		return fmt.Errorf("list emails for canonical backfill: %w", err)
+	}
+	type row struct {
+		ID    string `bson:"_id"`
+		Email string `bson:"email"`
+	}
+	var todo []row
+	if err := cur.All(ctx, &todo); err != nil {
+		return fmt.Errorf("read emails for canonical backfill: %w", err)
+	}
+	for _, r := range todo {
+		if _, err := coll.UpdateByID(ctx, r.ID,
+			bson.M{"$set": bson.M{"canonical_email": user.CanonicalEmail(r.Email)}}); err != nil {
+			return fmt.Errorf("backfill canonical email for %s: %w", r.ID, err)
+		}
+	}
+	return nil
 }

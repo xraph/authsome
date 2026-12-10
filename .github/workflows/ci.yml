@@ -153,7 +153,19 @@ jobs:
         env:
           AUTHSOME_MONGO_URI: mongodb://localhost:27017/authsome_test?replicaSet=rs0&directConnection=true
           TESTCONTAINERS_RYUK_DISABLED: "true"
-        run: go test -tags integration -p 1 -run '^TestConformance$|^TestStoreConformance_|^TestMigration_' -count=1 -timeout 15m ./store/... ./plugins/...
+        run: go test -tags integration -p 1 -run '^TestConformance$|^TestStoreConformance_|^TestMigration_' -count=1 -timeout 15m -covermode=atomic -coverpkg=./store/... -coverprofile=conformance-coverage.out ./store/... ./plugins/...
+
+      # The postgres and mongo stores run only here, so without this upload
+      # Codecov counts every line of them as uncovered and patch coverage on a
+      # store change reads near zero. Codecov merges it with the unit upload.
+      - name: Upload conformance coverage
+        if: ${{ !cancelled() }}
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          files: conformance-coverage.out
+          flags: conformance
+          token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: false
 
   # ─── Lint ───────────────────────────────────────────────────────────
   # ─── Private Paths ──────────────────────────────────────────────────

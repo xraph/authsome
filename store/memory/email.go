@@ -110,6 +110,29 @@ func (s *Store) GetUserByAnyEmail(_ context.Context, appID id.AppID, envID id.En
 	return u, nil
 }
 
+// GetUserByCanonicalEmail resolves the user owning any live email whose
+// user.CanonicalEmail equals canonical within (appID, envID).
+func (s *Store) GetUserByCanonicalEmail(_ context.Context, appID id.AppID, envID id.EnvironmentID, canonical string) (*user.User, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	for _, e := range s.userEmails {
+		if !liveEmail(e) || e.AppID.String() != appID.String() {
+			continue
+		}
+		if !envID.IsNil() && e.EnvID.String() != envID.String() {
+			continue
+		}
+		if user.CanonicalEmail(e.Email) != canonical {
+			continue
+		}
+		if u, ok := s.users[e.UserID.String()]; ok {
+			return u, nil
+		}
+	}
+	return nil, store.ErrNotFound
+}
+
 // GetUserEmailRecord returns the email row matching (appID, envID, email).
 func (s *Store) GetUserEmailRecord(_ context.Context, appID id.AppID, envID id.EnvironmentID, email string) (*user.UserEmail, error) {
 	s.mu.RLock()

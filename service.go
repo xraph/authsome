@@ -147,6 +147,9 @@ func (e *Engine) signUp(ctx context.Context, req *account.SignUpRequest, passwor
 	if !errors.Is(err, store.ErrNotFound) {
 		return nil, nil, fmt.Errorf("authsome: check email: %w", err)
 	}
+	if aliasErr := e.checkEmailAlias(ctx, req.AppID, req.Email); aliasErr != nil {
+		return nil, nil, aliasErr
+	}
 
 	// Check username uniqueness (if provided)
 	if req.Username != "" {

@@ -28,33 +28,38 @@ import (
 type userEmailModel struct {
 	grove.BaseModel `grove:"table:authsome_user_emails"`
 
-	ID        string     `grove:"id,pk"        bson:"_id"`
-	UserID    string     `grove:"user_id"      bson:"user_id"`
-	AppID     string     `grove:"app_id"       bson:"app_id"`
-	EnvID     string     `grove:"env_id"       bson:"env_id"`
-	Email     string     `grove:"email"        bson:"email"`
-	Verified  bool       `grove:"verified"     bson:"verified"`
-	IsPrimary bool       `grove:"is_primary"   bson:"is_primary"`
-	Source    string     `grove:"source"       bson:"source"`
-	CreatedAt time.Time  `grove:"created_at"   bson:"created_at"`
-	UpdatedAt time.Time  `grove:"updated_at"   bson:"updated_at"`
-	DeletedAt *time.Time `grove:"deleted_at"   bson:"deleted_at,omitempty"`
+	ID     string `grove:"id,pk"        bson:"_id"`
+	UserID string `grove:"user_id"      bson:"user_id"`
+	AppID  string `grove:"app_id"       bson:"app_id"`
+	EnvID  string `grove:"env_id"       bson:"env_id"`
+	Email  string `grove:"email"        bson:"email"`
+	// CanonicalEmail is user.CanonicalEmail(Email), so a +tag or Gmail-dot
+	// alias of a taken inbox can be found.
+	CanonicalEmail string     `grove:"canonical_email" bson:"canonical_email"`
+	Verified       bool       `grove:"verified"     bson:"verified"`
+	IsPrimary      bool       `grove:"is_primary"   bson:"is_primary"`
+	Source         string     `grove:"source"       bson:"source"`
+	CreatedAt      time.Time  `grove:"created_at"   bson:"created_at"`
+	UpdatedAt      time.Time  `grove:"updated_at"   bson:"updated_at"`
+	DeletedAt      *time.Time `grove:"deleted_at"   bson:"deleted_at,omitempty"`
 }
 
 func toUserEmailModel(e *user.UserEmail) *userEmailModel {
 	now := now()
 	m := &userEmailModel{
-		ID:        e.ID.String(),
-		UserID:    e.UserID.String(),
-		AppID:     e.AppID.String(),
-		EnvID:     e.EnvID.String(),
-		Email:     user.NormalizeEmail(e.Email),
-		Verified:  e.Verified,
-		IsPrimary: e.IsPrimary,
-		Source:    e.Source,
-		CreatedAt: e.CreatedAt,
-		UpdatedAt: e.UpdatedAt,
-		DeletedAt: e.DeletedAt,
+		ID:     e.ID.String(),
+		UserID: e.UserID.String(),
+		AppID:  e.AppID.String(),
+		EnvID:  e.EnvID.String(),
+		Email:  user.NormalizeEmail(e.Email),
+		// Always derived from Email, never taken from the caller.
+		CanonicalEmail: user.CanonicalEmail(e.Email),
+		Verified:       e.Verified,
+		IsPrimary:      e.IsPrimary,
+		Source:         e.Source,
+		CreatedAt:      e.CreatedAt,
+		UpdatedAt:      e.UpdatedAt,
+		DeletedAt:      e.DeletedAt,
 	}
 	if m.ID == "" {
 		m.ID = id.NewUserEmailID().String()
@@ -136,6 +141,32 @@ func (s *Store) GetUserByAnyEmail(ctx context.Context, appID id.AppID, envID id.
 			return nil, store.ErrNotFound
 		}
 		return nil, fmt.Errorf("authsome/mongo: get user by any email: %w", err)
+	}
+	uid, err := id.ParseUserID(m.UserID)
+	if err != nil {
+		return nil, err
+	}
+	return s.GetUser(ctx, uid)
+}
+
+// GetUserByCanonicalEmail resolves the user owning any live email whose
+// canonical form equals canonical within (appID, envID). A nil envID matches
+// app-wide.
+func (s *Store) GetUserByCanonicalEmail(ctx context.Context, appID id.AppID, envID id.EnvironmentID, canonical string) (*user.User, error) {
+	f := bson.M{
+		"app_id":          appID.String(),
+		"canonical_email": canonical,
+		"deleted_at":      nil,
+	}
+	if !envID.IsNil() {
+		f["env_id"] = envID.String()
+	}
+	var m userEmailModel
+	if err := s.mdb.NewFind(&m).Filter(f).Scan(ctx); err != nil {
+		if isNoDocuments(err) {
+			return nil, store.ErrNotFound
+		}
+		return nil, fmt.Errorf("authsome/mongo: get user by canonical email: %w", err)
 	}
 	uid, err := id.ParseUserID(m.UserID)
 	if err != nil {
