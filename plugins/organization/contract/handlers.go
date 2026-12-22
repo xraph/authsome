@@ -147,17 +147,13 @@ func orgsListHandler(deps Deps) func(ctx context.Context, _ struct{}, p contract
 }
 
 func orgsDetailHandler(deps Deps) func(ctx context.Context, in GetOrgInput, _ contract.Principal) (OrgDetail, error) {
-	return func(ctx context.Context, in GetOrgInput, _ contract.Principal) (OrgDetail, error) {
+	return func(ctx context.Context, in GetOrgInput, p contract.Principal) (OrgDetail, error) {
 		if deps.Engine == nil || deps.Plugin == nil {
 			return OrgDetail{}, unavailable()
 		}
-		oid, err := parseOrgID(in.ID)
+		o, err := scopedOrg(ctx, deps, in.ID, p)
 		if err != nil {
 			return OrgDetail{}, err
-		}
-		o, err := deps.Plugin.GetOrganization(ctx, oid)
-		if err != nil {
-			return OrgDetail{}, mapErr(err)
 		}
 		return projectOrgDetail(o), nil
 	}
@@ -190,17 +186,13 @@ func orgsCreateHandler(deps Deps) func(ctx context.Context, in CreateOrgInput, p
 }
 
 func orgsUpdateHandler(deps Deps) func(ctx context.Context, in UpdateOrgInput, _ contract.Principal) (ackResponse, error) {
-	return func(ctx context.Context, in UpdateOrgInput, _ contract.Principal) (ackResponse, error) {
+	return func(ctx context.Context, in UpdateOrgInput, p contract.Principal) (ackResponse, error) {
 		if deps.Engine == nil || deps.Plugin == nil {
 			return ackResponse{}, unavailable()
 		}
-		oid, err := parseOrgID(in.ID)
+		current, err := scopedOrg(ctx, deps, in.ID, p)
 		if err != nil {
 			return ackResponse{}, err
-		}
-		current, err := deps.Plugin.GetOrganization(ctx, oid)
-		if err != nil {
-			return ackResponse{}, mapErr(err)
 		}
 		if in.Name != nil {
 			current.Name = *in.Name
@@ -211,36 +203,36 @@ func orgsUpdateHandler(deps Deps) func(ctx context.Context, in UpdateOrgInput, _
 		if err := deps.Plugin.UpdateOrganization(ctx, current); err != nil {
 			return ackResponse{}, mapErr(err)
 		}
-		return ackResponse{OK: true, ID: oid.String()}, nil
+		return ackResponse{OK: true, ID: current.ID.String()}, nil
 	}
 }
 
 func orgsDeleteHandler(deps Deps) func(ctx context.Context, in DeleteOrgInput, _ contract.Principal) (ackResponse, error) {
-	return func(ctx context.Context, in DeleteOrgInput, _ contract.Principal) (ackResponse, error) {
+	return func(ctx context.Context, in DeleteOrgInput, p contract.Principal) (ackResponse, error) {
 		if deps.Engine == nil || deps.Plugin == nil {
 			return ackResponse{}, unavailable()
 		}
-		oid, err := parseOrgID(in.ID)
+		org, err := scopedOrg(ctx, deps, in.ID, p)
 		if err != nil {
 			return ackResponse{}, err
 		}
-		if err := deps.Plugin.DeleteOrganization(ctx, oid); err != nil {
+		if err := deps.Plugin.DeleteOrganization(ctx, org.ID); err != nil {
 			return ackResponse{}, mapErr(err)
 		}
-		return ackResponse{OK: true, ID: oid.String()}, nil
+		return ackResponse{OK: true, ID: org.ID.String()}, nil
 	}
 }
 
 func orgsMembersListHandler(deps Deps) func(ctx context.Context, in ListMembersInput, _ contract.Principal) (MembersListResponse, error) {
-	return func(ctx context.Context, in ListMembersInput, _ contract.Principal) (MembersListResponse, error) {
+	return func(ctx context.Context, in ListMembersInput, p contract.Principal) (MembersListResponse, error) {
 		if deps.Engine == nil || deps.Plugin == nil {
 			return MembersListResponse{}, unavailable()
 		}
-		oid, err := parseOrgID(in.OrgID)
+		org, err := scopedOrg(ctx, deps, in.OrgID, p)
 		if err != nil {
 			return MembersListResponse{}, err
 		}
-		list, err := deps.Plugin.ListMembers(ctx, oid)
+		list, err := deps.Plugin.ListMembers(ctx, org.ID)
 		if err != nil {
 			return MembersListResponse{}, mapErr(err)
 		}
@@ -376,12 +368,15 @@ func orgsCreateInvitationHandler(deps Deps) func(context.Context, CreateInvitati
 }
 
 func orgsRemoveMemberHandler(deps Deps) func(ctx context.Context, in RemoveMemberInput, _ contract.Principal) (ackResponse, error) {
-	return func(ctx context.Context, in RemoveMemberInput, _ contract.Principal) (ackResponse, error) {
+	return func(ctx context.Context, in RemoveMemberInput, p contract.Principal) (ackResponse, error) {
 		if deps.Engine == nil || deps.Plugin == nil {
 			return ackResponse{}, unavailable()
 		}
 		mid, err := parseMemberID(in.ID)
 		if err != nil {
+			return ackResponse{}, err
+		}
+		if err := requireScopedMember(ctx, deps, mid, p); err != nil {
 			return ackResponse{}, err
 		}
 		if err := deps.Plugin.RemoveMember(ctx, mid); err != nil {
@@ -425,6 +420,8 @@ func projectInvitation(inv *organization.Invitation) InvitationSummary {
 	}
 }
 
+// scopedOrg loads an organization of the operator's active app. Another app's
+// organization answers exactly like a missing one.
 func scopedOrg(ctx context.Context, deps Deps, rawID string, p contract.Principal) (*organization.Organization, error) {
 	oid, err := parseOrgID(rawID)
 	if err != nil {
@@ -441,6 +438,26 @@ func scopedOrg(ctx context.Context, deps Deps, rawID string, p contract.Principa
 		return nil, &contract.Error{Code: contract.CodeNotFound, Message: "organization not found in this app"}
 	}
 	return org, nil
+}
+
+// requireScopedMember checks that a membership exists and belongs to an
+// organization of the operator's active app. A missing membership and another
+// app's get the same answer.
+func requireScopedMember(ctx context.Context, deps Deps, mid id.MemberID, p contract.Principal) error {
+	missing := &contract.Error{Code: contract.CodeNotFound, Message: "member not found in this app"}
+	member, err := deps.Engine.Store().GetMember(ctx, mid)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && member == nil) {
+		return missing
+	}
+	if err != nil {
+		return mapErr(err)
+	}
+	var ce *contract.Error
+	_, err = scopedOrg(ctx, deps, member.OrgID.String(), p)
+	if errors.As(err, &ce) && ce.Code == contract.CodeNotFound {
+		return missing
+	}
+	return err
 }
 
 func memberRole(raw string) (organization.MemberRole, error) {

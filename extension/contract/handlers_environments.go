@@ -64,11 +64,11 @@ type SetDefaultEnvInput struct {
 }
 
 func envsListHandler(deps Deps) func(ctx context.Context, _ struct{}, _ contract.Principal) (EnvListResponse, error) {
-	return func(ctx context.Context, _ struct{}, _ contract.Principal) (EnvListResponse, error) {
+	return func(ctx context.Context, _ struct{}, p contract.Principal) (EnvListResponse, error) {
 		if deps.Engine == nil {
 			return EnvListResponse{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
 		}
-		list, err := deps.Engine.ListEnvironments(ctx, defaultAppID(deps.Engine))
+		list, err := deps.Engine.ListEnvironments(ctx, AppIDFromPrincipal(p, deps.Engine))
 		if err != nil {
 			return EnvListResponse{}, mapEngineError(err)
 		}
@@ -81,7 +81,7 @@ func envsListHandler(deps Deps) func(ctx context.Context, _ struct{}, _ contract
 }
 
 func envsDetailHandler(deps Deps) func(ctx context.Context, in GetEnvInput, _ contract.Principal) (EnvDetail, error) {
-	return func(ctx context.Context, in GetEnvInput, _ contract.Principal) (EnvDetail, error) {
+	return func(ctx context.Context, in GetEnvInput, p contract.Principal) (EnvDetail, error) {
 		if deps.Engine == nil {
 			return EnvDetail{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
 		}
@@ -89,16 +89,16 @@ func envsDetailHandler(deps Deps) func(ctx context.Context, in GetEnvInput, _ co
 		if err != nil {
 			return EnvDetail{}, err
 		}
-		e, err := deps.Engine.GetEnvironment(ctx, eid)
+		e, err := scopedEnv(ctx, deps.Engine, p, eid)
 		if err != nil {
-			return EnvDetail{}, mapEngineError(err)
+			return EnvDetail{}, err
 		}
 		return projectEnvDetail(e), nil
 	}
 }
 
 func envsCreateHandler(deps Deps) func(ctx context.Context, in CreateEnvInput, _ contract.Principal) (AckResponse, error) {
-	return func(ctx context.Context, in CreateEnvInput, _ contract.Principal) (AckResponse, error) {
+	return func(ctx context.Context, in CreateEnvInput, p contract.Principal) (AckResponse, error) {
 		if deps.Engine == nil {
 			return AckResponse{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
 		}
@@ -112,7 +112,7 @@ func envsCreateHandler(deps Deps) func(ctx context.Context, in CreateEnvInput, _
 			t = environment.TypeDevelopment
 		}
 		e := &environment.Environment{
-			AppID: defaultAppID(deps.Engine),
+			AppID: AppIDFromPrincipal(p, deps.Engine),
 			Name:  name, Slug: slug, Type: t,
 			Description: in.Description, Color: in.Color,
 		}
@@ -124,7 +124,7 @@ func envsCreateHandler(deps Deps) func(ctx context.Context, in CreateEnvInput, _
 }
 
 func envsUpdateHandler(deps Deps) func(ctx context.Context, in UpdateEnvInput, _ contract.Principal) (AckResponse, error) {
-	return func(ctx context.Context, in UpdateEnvInput, _ contract.Principal) (AckResponse, error) {
+	return func(ctx context.Context, in UpdateEnvInput, p contract.Principal) (AckResponse, error) {
 		if deps.Engine == nil {
 			return AckResponse{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
 		}
@@ -132,9 +132,9 @@ func envsUpdateHandler(deps Deps) func(ctx context.Context, in UpdateEnvInput, _
 		if err != nil {
 			return AckResponse{}, err
 		}
-		current, err := deps.Engine.GetEnvironment(ctx, eid)
+		current, err := scopedEnv(ctx, deps.Engine, p, eid)
 		if err != nil {
-			return AckResponse{}, mapEngineError(err)
+			return AckResponse{}, err
 		}
 		if in.Name != nil {
 			current.Name = *in.Name
@@ -153,12 +153,15 @@ func envsUpdateHandler(deps Deps) func(ctx context.Context, in UpdateEnvInput, _
 }
 
 func envsDeleteHandler(deps Deps) func(ctx context.Context, in DeleteEnvInput, _ contract.Principal) (AckResponse, error) {
-	return func(ctx context.Context, in DeleteEnvInput, _ contract.Principal) (AckResponse, error) {
+	return func(ctx context.Context, in DeleteEnvInput, p contract.Principal) (AckResponse, error) {
 		if deps.Engine == nil {
 			return AckResponse{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
 		}
 		eid, err := parseEnvID(in.ID)
 		if err != nil {
+			return AckResponse{}, err
+		}
+		if _, err := scopedEnv(ctx, deps.Engine, p, eid); err != nil {
 			return AckResponse{}, err
 		}
 		if err := deps.Engine.DeleteEnvironment(ctx, eid); err != nil {
@@ -169,13 +172,16 @@ func envsDeleteHandler(deps Deps) func(ctx context.Context, in DeleteEnvInput, _
 }
 
 func envsCloneHandler(deps Deps) func(ctx context.Context, in CloneEnvInput, _ contract.Principal) (AckResponse, error) {
-	return func(ctx context.Context, in CloneEnvInput, _ contract.Principal) (AckResponse, error) {
+	return func(ctx context.Context, in CloneEnvInput, p contract.Principal) (AckResponse, error) {
 		if deps.Engine == nil {
 			return AckResponse{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
 		}
 		src, err := parseEnvID(in.SourceID)
 		if err != nil {
 			return AckResponse{}, err
+		}
+		if _, scopeErr := scopedEnv(ctx, deps.Engine, p, src); scopeErr != nil {
+			return AckResponse{}, scopeErr
 		}
 		t := environment.Type(in.Type)
 		if t == "" {
@@ -192,7 +198,7 @@ func envsCloneHandler(deps Deps) func(ctx context.Context, in CloneEnvInput, _ c
 }
 
 func envsSetDefaultHandler(deps Deps) func(ctx context.Context, in SetDefaultEnvInput, _ contract.Principal) (AckResponse, error) {
-	return func(ctx context.Context, in SetDefaultEnvInput, _ contract.Principal) (AckResponse, error) {
+	return func(ctx context.Context, in SetDefaultEnvInput, p contract.Principal) (AckResponse, error) {
 		if deps.Engine == nil {
 			return AckResponse{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
 		}
@@ -200,7 +206,10 @@ func envsSetDefaultHandler(deps Deps) func(ctx context.Context, in SetDefaultEnv
 		if err != nil {
 			return AckResponse{}, err
 		}
-		if err := deps.Engine.SetDefaultEnvironment(ctx, defaultAppID(deps.Engine), eid); err != nil {
+		if _, err := scopedEnv(ctx, deps.Engine, p, eid); err != nil {
+			return AckResponse{}, err
+		}
+		if err := deps.Engine.SetDefaultEnvironment(ctx, AppIDFromPrincipal(p, deps.Engine), eid); err != nil {
 			return AckResponse{}, mapEngineError(err)
 		}
 		return AckResponse{OK: true, ID: eid.String()}, nil

@@ -82,6 +82,7 @@ func RunConformance(t *testing.T, newStore Factory, skip ...string) {
 		{"RetentionHonoursBatch", testRetentionHonoursBatch},
 		{"SessionLookupByTokenIsScoped", testSessionLookupByTokenIsScoped},
 		{"SessionRolesRoundTrip", testSessionRolesRoundTrip},
+		{"ListAppSessionsAndDevices", testListAppSessionsAndDevices},
 		{"SessionAudienceRoundTrip", testSessionAudienceRoundTrip},
 		{"SessionPrincipalKindRoundTrip", testSessionPrincipalKindRoundTrip},
 		{"ServiceAccountSessionRoundTrip", testServiceAccountSessionRoundTrip},
@@ -2070,6 +2071,68 @@ func testRotateSessionKeepsRefreshHashWithoutNewToken(t *testing.T, s store.Stor
 	require.NoError(t, err, "the refresh token the client holds still resolves")
 	assert.Equal(t, seeded.ID.String(), byRefresh.ID.String())
 	assert.Equal(t, store.HashToken("acc2-"+sfx), byRefresh.TokenHash, "the access token did rotate")
+}
+
+// testListAppSessionsAndDevices proves the per-app lists return only that
+// app's rows, newest first, and apply the limit to those rows rather than to
+// the table: a busy neighbour must not push a quiet app off its own page.
+func testListAppSessionsAndDevices(t *testing.T, s store.Store) {
+	ctx := context.Background()
+	sessions, ok := s.(session.AppLister)
+	require.True(t, ok, "built-in stores must implement session.AppLister")
+	devices, ok := s.(device.AppLister)
+	require.True(t, ok, "built-in stores must implement device.AppLister")
+
+	quiet, busy := seedTenant(t, s), seedTenant(t, s)
+	at := now()
+	seed := func(tn tenant, email string, age time.Duration) (sessID, devID string) {
+		u := seedUser(t, s, tn, email)
+		sfx := suffix(u.ID.String())
+		when := at.Add(-age)
+		sess := &session.Session{
+			ID: id.NewSessionID(), AppID: tn.AppID, EnvID: tn.EnvID, UserID: u.ID,
+			Token: "list-acc-" + sfx, RefreshToken: "list-ref-" + sfx,
+			ExpiresAt: at.Add(time.Hour), RefreshTokenExpiresAt: at.Add(time.Hour),
+			CreatedAt: when, UpdatedAt: when,
+		}
+		require.NoError(t, s.CreateSession(ctx, sess))
+		dev := &device.Device{
+			ID: id.NewDeviceID(), AppID: tn.AppID, EnvID: tn.EnvID, UserID: u.ID,
+			Fingerprint: "list-" + sfx, LastSeenAt: when, CreatedAt: when, UpdatedAt: when,
+		}
+		require.NoError(t, s.CreateDevice(ctx, dev))
+		return sess.ID.String(), dev.ID.String()
+	}
+	oldSess, oldDev := seed(quiet, "applist-old@test.com", 2*time.Hour)
+	newSess, newDev := seed(quiet, "applist-new@test.com", time.Hour)
+	seed(busy, "applist-busy1@test.com", time.Minute)
+	seed(busy, "applist-busy2@test.com", 0)
+
+	for limit, want := range map[int][2][]string{
+		0: {{newSess, oldSess}, {newDev, oldDev}},
+		2: {{newSess, oldSess}, {newDev, oldDev}},
+		1: {{newSess}, {newDev}},
+	} {
+		gotSess, err := sessions.ListAppSessions(ctx, quiet.AppID, limit)
+		require.NoError(t, err)
+		ids := make([]string, 0, len(gotSess))
+		for _, sess := range gotSess {
+			ids = append(ids, sess.ID.String())
+		}
+		assert.Equal(t, want[0], ids, "sessions, limit %d", limit)
+
+		gotDev, err := devices.ListAppDevices(ctx, quiet.AppID, limit)
+		require.NoError(t, err)
+		ids = ids[:0]
+		for _, d := range gotDev {
+			ids = append(ids, d.ID.String())
+		}
+		assert.Equal(t, want[1], ids, "devices, limit %d", limit)
+	}
+
+	none, err := sessions.ListAppSessions(ctx, id.NewAppID(), 10)
+	require.NoError(t, err)
+	assert.Empty(t, none)
 }
 
 // testCanonicalEmailLookup proves a store can find the account behind an

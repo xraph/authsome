@@ -25,41 +25,48 @@ contributor:
 #                              toggle, signup link, terms/privacy, and
 #                              the dynamic list of social providers
 #                              configured for the platform app.
+#
+# Access. Every intent carries `requires: scope:authsome.admin` except the
+# ones the pages shown before sign-in depend on: auth.login, auth.logout,
+# auth.config, auth.signup, auth.forgotPassword, auth.resetPassword,
+# auth.setupStatus, auth.setup, auth.dynamicConfig and auth.dynamicRegister.
+# An intent with no predicate answers anyone, signed in or not, so a new one
+# needs the scope unless it belongs to such a page.
 intents:
   - { name: auth.login,  kind: command, version: 1, capability: write }
   - { name: auth.logout, kind: command, version: 1, capability: write }
   - { name: auth.config, kind: query,   version: 1, capability: read  }
 
   # Phase C.1 — Users dashboard.
-  - { name: users.list,   kind: query,   version: 1, capability: read  }
-  - { name: users.detail, kind: query,   version: 1, capability: read  }
-  - { name: users.create, kind: command, version: 1, capability: write }
-  - { name: users.update, kind: command, version: 1, capability: write }
-  - { name: users.ban,    kind: command, version: 1, capability: write, invalidates: [users.list, users.detail] }
-  - { name: users.unban,  kind: command, version: 1, capability: write, invalidates: [users.list, users.detail] }
-  - { name: users.delete, kind: command, version: 1, capability: write, invalidates: [users.list] }
+  - { name: users.list,   kind: query,   version: 1, capability: read, requires: { all: ["scope:authsome.admin"] } }
+  - { name: users.detail, kind: query,   version: 1, capability: read, requires: { all: ["scope:authsome.admin"] } }
+  - { name: users.create, kind: command, version: 1, capability: write, requires: { all: ["scope:authsome.admin"] } }
+  - { name: users.update, kind: command, version: 1, capability: write, requires: { all: ["scope:authsome.admin"] } }
+  - { name: users.ban,    kind: command, version: 1, capability: write, invalidates: [users.list, users.detail], requires: { all: ["scope:authsome.admin"] } }
+  - { name: users.unban,  kind: command, version: 1, capability: write, invalidates: [users.list, users.detail], requires: { all: ["scope:authsome.admin"] } }
+  - { name: users.delete, kind: command, version: 1, capability: write, invalidates: [users.list], requires: { all: ["scope:authsome.admin"] } }
 
   # Phase C.2 — Apps
-  - { name: apps.list,   kind: query,   version: 1, capability: read  }
-  - { name: apps.detail, kind: query,   version: 1, capability: read  }
-  - { name: apps.create, kind: command, version: 1, capability: write }
-  - { name: apps.update, kind: command, version: 1, capability: write }
-  - { name: apps.delete, kind: command, version: 1, capability: write, invalidates: [apps.list] }
+  - { name: apps.list,   kind: query,   version: 1, capability: read, requires: { all: ["scope:authsome.admin"] } }
+  - { name: apps.detail, kind: query,   version: 1, capability: read, requires: { all: ["scope:authsome.admin"] } }
+  - { name: apps.create, kind: command, version: 1, capability: write, requires: { all: ["scope:authsome.admin"] } }
+  - { name: apps.update, kind: command, version: 1, capability: write, requires: { all: ["scope:authsome.admin"] } }
+  - { name: apps.delete, kind: command, version: 1, capability: write, invalidates: [apps.list], requires: { all: ["scope:authsome.admin"] } }
 
   # Phase C.3 — Sessions
-  - { name: sessions.list,        kind: query,   version: 1, capability: read  }
-  - { name: sessions.detail,      kind: query,   version: 1, capability: read  }
-  - { name: sessions.revoke,      kind: command, version: 1, capability: write, invalidates: [sessions.list, sessions.detail] }
-  - { name: sessions.bulkRevoke,  kind: command, version: 1, capability: write, invalidates: [sessions.list] }
+  - { name: sessions.list,        kind: query,   version: 1, capability: read, requires: { all: ["scope:authsome.admin"] } }
+  - { name: sessions.detail,      kind: query,   version: 1, capability: read, requires: { all: ["scope:authsome.admin"] } }
+  - { name: sessions.revoke,      kind: command, version: 1, capability: write, invalidates: [sessions.list, sessions.detail], requires: { all: ["scope:authsome.admin"] } }
+  - { name: sessions.bulkRevoke,  kind: command, version: 1, capability: write, invalidates: [sessions.list], requires: { all: ["scope:authsome.admin"] } }
 
   # Phase C.4 — Roles & RBAC
-  - { name: roles.list,     kind: query,   version: 1, capability: read  }
-  - { name: roles.detail,   kind: query,   version: 1, capability: read  }
-  - { name: roles.create,   kind: command, version: 1, capability: write }
-  - { name: roles.update,   kind: command, version: 1, capability: write }
-  - { name: roles.delete,   kind: command, version: 1, capability: write, invalidates: [roles.list] }
-  - { name: roles.assign,   kind: command, version: 1, capability: write }
-  - { name: roles.unassign, kind: command, version: 1, capability: write }
+  - { name: roles.list,     kind: query,   version: 1, capability: read, requires: { all: ["scope:authsome.admin"] } }
+  - { name: roles.detail,   kind: query,   version: 1, capability: read, requires: { all: ["scope:authsome.admin"] } }
+  - { name: roles.create,   kind: command, version: 1, capability: write, requires: { all: ["scope:authsome.admin"] } }
+  - { name: roles.update,   kind: command, version: 1, capability: write, requires: { all: ["scope:authsome.admin"] } }
+  - { name: roles.delete,   kind: command, version: 1, capability: write, invalidates: [roles.list], requires: { all: ["scope:authsome.admin"] } }
+  - { name: roles.assign,   kind: command, version: 1, capability: write, requires: { all: ["scope:authsome.admin"] } }
+  - { name: roles.unassign, kind: command, version: 1, capability: write, requires: { all: ["scope:authsome.admin"] } }
 
   # Phase C.5 — API Keys: intent declarations moved to the apikey
   # plugin manifest (plugins/apikey/contract/manifest.yaml). The
@@ -68,44 +75,44 @@ intents:
 
 
   # Phase C.6 — Devices
-  - { name: devices.list,   kind: query,   version: 1, capability: read  }
-  - { name: devices.detail, kind: query,   version: 1, capability: read  }
-  - { name: devices.trust,  kind: command, version: 1, capability: write, invalidates: [devices.list, devices.detail] }
-  - { name: devices.delete, kind: command, version: 1, capability: write, invalidates: [devices.list] }
+  - { name: devices.list,   kind: query,   version: 1, capability: read, requires: { all: ["scope:authsome.admin"] } }
+  - { name: devices.detail, kind: query,   version: 1, capability: read, requires: { all: ["scope:authsome.admin"] } }
+  - { name: devices.trust,  kind: command, version: 1, capability: write, invalidates: [devices.list, devices.detail], requires: { all: ["scope:authsome.admin"] } }
+  - { name: devices.delete, kind: command, version: 1, capability: write, invalidates: [devices.list], requires: { all: ["scope:authsome.admin"] } }
 
   # Phase C.7 — Environments
-  - { name: environments.list,       kind: query,   version: 1, capability: read  }
-  - { name: environments.detail,     kind: query,   version: 1, capability: read  }
-  - { name: environments.create,     kind: command, version: 1, capability: write }
-  - { name: environments.update,     kind: command, version: 1, capability: write }
-  - { name: environments.delete,     kind: command, version: 1, capability: write, invalidates: [environments.list] }
-  - { name: environments.clone,      kind: command, version: 1, capability: write, invalidates: [environments.list] }
-  - { name: environments.setDefault, kind: command, version: 1, capability: write, invalidates: [environments.list, environments.detail] }
+  - { name: environments.list,       kind: query,   version: 1, capability: read, requires: { all: ["scope:authsome.admin"] } }
+  - { name: environments.detail,     kind: query,   version: 1, capability: read, requires: { all: ["scope:authsome.admin"] } }
+  - { name: environments.create,     kind: command, version: 1, capability: write, requires: { all: ["scope:authsome.admin"] } }
+  - { name: environments.update,     kind: command, version: 1, capability: write, requires: { all: ["scope:authsome.admin"] } }
+  - { name: environments.delete,     kind: command, version: 1, capability: write, invalidates: [environments.list], requires: { all: ["scope:authsome.admin"] } }
+  - { name: environments.clone,      kind: command, version: 1, capability: write, invalidates: [environments.list], requires: { all: ["scope:authsome.admin"] } }
+  - { name: environments.setDefault, kind: command, version: 1, capability: write, invalidates: [environments.list, environments.detail], requires: { all: ["scope:authsome.admin"] } }
 
   # Phase C.8 — Webhooks
-  - { name: webhooks.list,   kind: query,   version: 1, capability: read  }
-  - { name: webhooks.detail, kind: query,   version: 1, capability: read  }
-  - { name: webhooks.create, kind: command, version: 1, capability: write, invalidates: [webhooks.list] }
-  - { name: webhooks.update, kind: command, version: 1, capability: write, invalidates: [webhooks.list, webhooks.detail] }
-  - { name: webhooks.delete, kind: command, version: 1, capability: write, invalidates: [webhooks.list] }
+  - { name: webhooks.list,   kind: query,   version: 1, capability: read, requires: { all: ["scope:authsome.admin"] } }
+  - { name: webhooks.detail, kind: query,   version: 1, capability: read, requires: { all: ["scope:authsome.admin"] } }
+  - { name: webhooks.create, kind: command, version: 1, capability: write, invalidates: [webhooks.list], requires: { all: ["scope:authsome.admin"] } }
+  - { name: webhooks.update, kind: command, version: 1, capability: write, invalidates: [webhooks.list, webhooks.detail], requires: { all: ["scope:authsome.admin"] } }
+  - { name: webhooks.delete, kind: command, version: 1, capability: write, invalidates: [webhooks.list], requires: { all: ["scope:authsome.admin"] } }
 
   # Phase C.9 — Form Configs
-  - { name: formConfigs.list,         kind: query,   version: 1, capability: read  }
-  - { name: formConfigs.signup,       kind: query,   version: 1, capability: read  }
-  - { name: formConfigs.saveSignup,   kind: command, version: 1, capability: write, invalidates: [formConfigs.list, formConfigs.signup] }
-  - { name: formConfigs.deleteSignup, kind: command, version: 1, capability: write, invalidates: [formConfigs.list, formConfigs.signup] }
+  - { name: formConfigs.list,         kind: query,   version: 1, capability: read, requires: { all: ["scope:authsome.admin"] } }
+  - { name: formConfigs.signup,       kind: query,   version: 1, capability: read, requires: { all: ["scope:authsome.admin"] } }
+  - { name: formConfigs.saveSignup,   kind: command, version: 1, capability: write, invalidates: [formConfigs.list, formConfigs.signup], requires: { all: ["scope:authsome.admin"] } }
+  - { name: formConfigs.deleteSignup, kind: command, version: 1, capability: write, invalidates: [formConfigs.list, formConfigs.signup], requires: { all: ["scope:authsome.admin"] } }
 
   # Phase C.10 + D.2.5 — Settings. The namespaces / namespace queries
   # drive the settings.tabs + settings.panel renderers. The legacy
   # list / detail queries stay registered for one release for callers
   # that haven't migrated yet; mark them deprecated in v2.
-  - { name: settings.namespaces, kind: query,   version: 1, capability: read  }
-  - { name: settings.namespace,  kind: query,   version: 1, capability: read  }
-  - { name: settings.list,       kind: query,   version: 1, capability: read  }
-  - { name: settings.detail,     kind: query,   version: 1, capability: read  }
-  - { name: settings.update,     kind: command, version: 1, capability: write, invalidates: [settings.list, settings.detail, settings.namespace] }
-  - { name: settings.enforce,    kind: command, version: 1, capability: write, invalidates: [settings.namespace, settings.detail] }
-  - { name: settings.unenforce,  kind: command, version: 1, capability: write, invalidates: [settings.namespace, settings.detail] }
+  - { name: settings.namespaces, kind: query,   version: 1, capability: read, requires: { all: ["scope:authsome.admin"] } }
+  - { name: settings.namespace,  kind: query,   version: 1, capability: read, requires: { all: ["scope:authsome.admin"] } }
+  - { name: settings.list,       kind: query,   version: 1, capability: read, requires: { all: ["scope:authsome.admin"] } }
+  - { name: settings.detail,     kind: query,   version: 1, capability: read, requires: { all: ["scope:authsome.admin"] } }
+  - { name: settings.update,     kind: command, version: 1, capability: write, invalidates: [settings.list, settings.detail, settings.namespace], requires: { all: ["scope:authsome.admin"] } }
+  - { name: settings.enforce,    kind: command, version: 1, capability: write, invalidates: [settings.namespace, settings.detail], requires: { all: ["scope:authsome.admin"] } }
+  - { name: settings.unenforce,  kind: command, version: 1, capability: write, invalidates: [settings.namespace, settings.detail], requires: { all: ["scope:authsome.admin"] } }
 
   # Phase C.11 — Organizations: intent declarations moved to the
   # organization plugin manifest (plugins/organization/contract/manifest.yaml).
@@ -115,11 +122,11 @@ intents:
   # Phase C.12 — Overview dashboard. Two queries: a single-call counter
   # bundle for the stat tiles, and a recent-signups list for the
   # dashboard.recentlist widget.
-  - { name: overview.stats,         kind: query, version: 1, capability: read }
-  - { name: overview.recentSignups, kind: query, version: 1, capability: read }
+  - { name: overview.stats,         kind: query, version: 1, capability: read, requires: { all: ["scope:authsome.admin"] } }
+  - { name: overview.recentSignups, kind: query, version: 1, capability: read, requires: { all: ["scope:authsome.admin"] } }
 
   # Phase C.13 — Credentials.
-  - { name: credentials.detail, kind: query, version: 1, capability: read }
+  - { name: credentials.detail, kind: query, version: 1, capability: read, requires: { all: ["scope:authsome.admin"] } }
 
   # Phase C.14 — Anonymous auth pages. Signup creates a user + session
   # in one round-trip; forgot-password issues a reset link; reset-password
@@ -132,16 +139,16 @@ intents:
   - { name: auth.setup,            kind: command, version: 1, capability: write, invalidates: [auth.config, auth.setupStatus, apps.context, apps.list, environments.list] }
   - { name: auth.dynamicConfig,    kind: query,   version: 1, capability: read  }
   - { name: auth.dynamicRegister,  kind: command, version: 1, capability: write }
-  - { name: auth.featureToggles,   kind: query,   version: 1, capability: read  }
-  - { name: plugins.list,          kind: query,   version: 1, capability: read  }
-  - { name: auth.toggleFeature,    kind: command, version: 1, capability: write, invalidates: [auth.featureToggles] }
+  - { name: auth.featureToggles,   kind: query,   version: 1, capability: read, requires: { all: ["scope:authsome.admin"] } }
+  - { name: plugins.list,          kind: query,   version: 1, capability: read, requires: { all: ["scope:authsome.admin"] } }
+  - { name: auth.toggleFeature,    kind: command, version: 1, capability: write, invalidates: [auth.featureToggles], requires: { all: ["scope:authsome.admin"] } }
 
   # Phase C.17 — App + environment switcher. apps.context drives the
   # chrome switcher dropdowns; the two switch commands set cookies the
   # auth resolver projects onto principal claims.
-  - { name: apps.context,        kind: query,   version: 1, capability: read  }
-  - { name: apps.switch,         kind: command, version: 1, capability: write, invalidates: [apps.context] }
-  - { name: environments.switch, kind: command, version: 1, capability: write, invalidates: [apps.context] }
+  - { name: apps.context,        kind: query,   version: 1, capability: read, requires: { all: ["scope:authsome.admin"] } }
+  - { name: apps.switch,         kind: command, version: 1, capability: write, invalidates: [apps.context], requires: { all: ["scope:authsome.admin"] } }
+  - { name: environments.switch, kind: command, version: 1, capability: write, invalidates: [apps.context], requires: { all: ["scope:authsome.admin"] } }
 
   # Phase C.14 — Subscriptions: intent declarations moved to the
   # subscription plugin manifest (plugins/subscription/contract/manifest.yaml).

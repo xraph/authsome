@@ -40,11 +40,11 @@ type SaveSignupFormInput struct {
 type DeleteSignupFormInput struct{}
 
 func formConfigsListHandler(deps Deps) func(ctx context.Context, _ struct{}, _ contract.Principal) (FormConfigListResponse, error) {
-	return func(ctx context.Context, _ struct{}, _ contract.Principal) (FormConfigListResponse, error) {
+	return func(ctx context.Context, _ struct{}, p contract.Principal) (FormConfigListResponse, error) {
 		if deps.Engine == nil {
 			return FormConfigListResponse{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
 		}
-		list, err := deps.Engine.ListFormConfigs(ctx, defaultAppID(deps.Engine))
+		list, err := deps.Engine.ListFormConfigs(ctx, AppIDFromPrincipal(p, deps.Engine))
 		if err != nil {
 			return FormConfigListResponse{}, mapEngineError(err)
 		}
@@ -57,11 +57,11 @@ func formConfigsListHandler(deps Deps) func(ctx context.Context, _ struct{}, _ c
 }
 
 func formConfigsSignupDetailHandler(deps Deps) func(ctx context.Context, _ struct{}, _ contract.Principal) (FormConfigDetail, error) {
-	return func(ctx context.Context, _ struct{}, _ contract.Principal) (FormConfigDetail, error) {
+	return func(ctx context.Context, _ struct{}, p contract.Principal) (FormConfigDetail, error) {
 		if deps.Engine == nil {
 			return FormConfigDetail{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
 		}
-		fc, err := deps.Engine.GetSignupFormConfig(ctx, defaultAppID(deps.Engine))
+		fc, err := deps.Engine.GetSignupFormConfig(ctx, AppIDFromPrincipal(p, deps.Engine))
 		if err != nil {
 			return FormConfigDetail{}, mapEngineError(err)
 		}
@@ -70,12 +70,12 @@ func formConfigsSignupDetailHandler(deps Deps) func(ctx context.Context, _ struc
 }
 
 func formConfigsSignupSaveHandler(deps Deps) func(ctx context.Context, in SaveSignupFormInput, _ contract.Principal) (AckResponse, error) {
-	return func(ctx context.Context, in SaveSignupFormInput, _ contract.Principal) (AckResponse, error) {
+	return func(ctx context.Context, in SaveSignupFormInput, p contract.Principal) (AckResponse, error) {
 		if deps.Engine == nil {
 			return AckResponse{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
 		}
 		fc := &formconfig.FormConfig{
-			AppID:    defaultAppID(deps.Engine),
+			AppID:    AppIDFromPrincipal(p, deps.Engine),
 			FormType: "signup",
 			Fields:   in.Fields,
 			Active:   in.Active,
@@ -88,11 +88,11 @@ func formConfigsSignupSaveHandler(deps Deps) func(ctx context.Context, in SaveSi
 }
 
 func formConfigsSignupDeleteHandler(deps Deps) func(ctx context.Context, _ DeleteSignupFormInput, _ contract.Principal) (AckResponse, error) {
-	return func(ctx context.Context, _ DeleteSignupFormInput, _ contract.Principal) (AckResponse, error) {
+	return func(ctx context.Context, _ DeleteSignupFormInput, p contract.Principal) (AckResponse, error) {
 		if deps.Engine == nil {
 			return AckResponse{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
 		}
-		if err := deps.Engine.DeleteSignupFormConfig(ctx, defaultAppID(deps.Engine)); err != nil {
+		if err := deps.Engine.DeleteSignupFormConfig(ctx, AppIDFromPrincipal(p, deps.Engine)); err != nil {
 			return AckResponse{}, mapEngineError(err)
 		}
 		return AckResponse{OK: true}, nil

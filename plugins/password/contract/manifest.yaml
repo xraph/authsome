@@ -19,7 +19,7 @@ intents:
   # settings.* intents directly. Plugins may still ship this so other
   # surfaces (e.g. a security overview widget) can bind to a single
   # query rather than three.
-  - { name: password.policy, kind: query, version: 1, capability: read }
+  - { name: password.policy, kind: query, version: 1, capability: read, requires: { all: ["scope:password.admin"] } }
 
 queries:
   passwordPolicy:

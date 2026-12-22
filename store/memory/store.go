@@ -683,6 +683,26 @@ func (s *Store) ListSessions(_ context.Context, limit int) ([]*session.Session, 
 	return result, nil
 }
 
+// ListAppSessions implements session.AppLister.
+func (s *Store) ListAppSessions(_ context.Context, appID id.AppID, limit int) ([]*session.Session, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	result := make([]*session.Session, 0)
+	for _, sess := range s.sessions {
+		if sess.AppID == appID {
+			result = append(result, sess)
+		}
+	}
+	// Sort by created_at descending.
+	sort.Slice(result, func(i, j int) bool {
+		return result[i].CreatedAt.After(result[j].CreatedAt)
+	})
+	if limit > 0 && len(result) > limit {
+		result = result[:limit]
+	}
+	return result, nil
+}
+
 // ──────────────────────────────────────────────────
 // Refresh-token replay detection
 // ──────────────────────────────────────────────────
@@ -1515,6 +1535,25 @@ func (s *Store) ListDevices(_ context.Context, limit int) ([]*device.Device, err
 	result := make([]*device.Device, 0, len(s.devices))
 	for _, d := range s.devices {
 		result = append(result, d)
+	}
+	sort.Slice(result, func(i, j int) bool {
+		return result[i].LastSeenAt.After(result[j].LastSeenAt)
+	})
+	if limit > 0 && len(result) > limit {
+		result = result[:limit]
+	}
+	return result, nil
+}
+
+// ListAppDevices implements device.AppLister.
+func (s *Store) ListAppDevices(_ context.Context, appID id.AppID, limit int) ([]*device.Device, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	result := make([]*device.Device, 0)
+	for _, d := range s.devices {
+		if d.AppID == appID {
+			result = append(result, d)
+		}
 	}
 	sort.Slice(result, func(i, j int) bool {
 		return result[i].LastSeenAt.After(result[j].LastSeenAt)

@@ -7,6 +7,7 @@ package waitlist
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	authsome "github.com/xraph/authsome"
@@ -43,16 +44,25 @@ type storeShim struct {
 	inner Store
 }
 
+// contractErr translates the plugin's ErrNotFound into the one the contract
+// subpackage knows, since that package cannot import this one.
+func contractErr(err error) error {
+	if errors.Is(err, ErrNotFound) {
+		return wlcontract.ErrNotFound
+	}
+	return err
+}
+
 func (s *storeShim) GetEntry(ctx context.Context, eid id.WaitlistID) (*wlcontract.EntryRow, error) {
 	e, err := s.inner.GetEntry(ctx, eid)
 	if err != nil {
-		return nil, err
+		return nil, contractErr(err)
 	}
 	return entryToRow(e), nil
 }
 
 func (s *storeShim) UpdateEntryStatus(ctx context.Context, eid id.WaitlistID, status, note string) error {
-	return s.inner.UpdateEntryStatus(ctx, eid, WaitlistStatus(status), note)
+	return contractErr(s.inner.UpdateEntryStatus(ctx, eid, WaitlistStatus(status), note))
 }
 
 func (s *storeShim) ListEntries(ctx context.Context, q *wlcontract.EntryQuery) (*wlcontract.EntryListRows, error) {
@@ -82,7 +92,7 @@ func (s *storeShim) CountByStatus(ctx context.Context, appID id.AppID) (pending,
 }
 
 func (s *storeShim) DeleteEntry(ctx context.Context, eid id.WaitlistID) error {
-	return s.inner.DeleteEntry(ctx, eid)
+	return contractErr(s.inner.DeleteEntry(ctx, eid))
 }
 
 func entryToRow(e *WaitlistEntry) *wlcontract.EntryRow {

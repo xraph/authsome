@@ -112,6 +112,10 @@ type EntryListRows struct {
 	NextCursor string
 }
 
+// ErrNotFound is what a WaitlistStore returns for an entry that does not
+// exist.
+var ErrNotFound = errors.New("waitlist/contract: entry not found")
+
 // WaitlistStore is the surface this package needs from the waitlist
 // plugin's Store.
 type WaitlistStore interface {
@@ -208,17 +212,13 @@ func listHandler(deps Deps) func(ctx context.Context, in ListEntriesInput, p con
 }
 
 func detailHandler(deps Deps) func(ctx context.Context, in GetEntryInput, _ contract.Principal) (EntrySummary, error) {
-	return func(ctx context.Context, in GetEntryInput, _ contract.Principal) (EntrySummary, error) {
+	return func(ctx context.Context, in GetEntryInput, p contract.Principal) (EntrySummary, error) {
 		if deps.Engine == nil || deps.Store == nil {
 			return EntrySummary{}, unavailable()
 		}
-		eid, err := parseWaitlistID(in.ID)
+		row, err := scopedEntry(ctx, deps, in.ID, p)
 		if err != nil {
 			return EntrySummary{}, err
-		}
-		row, err := deps.Store.GetEntry(ctx, eid)
-		if err != nil {
-			return EntrySummary{}, mapErr(err)
 		}
 		return projectEntry(row), nil
 	}
@@ -237,35 +237,35 @@ func rejectHandler(deps Deps) func(ctx context.Context, in RejectInput, _ contra
 }
 
 func updateStatusHandler[T any](deps Deps, status string, unpack func(T) (string, string)) func(ctx context.Context, in T, _ contract.Principal) (ackResponse, error) {
-	return func(ctx context.Context, in T, _ contract.Principal) (ackResponse, error) {
+	return func(ctx context.Context, in T, p contract.Principal) (ackResponse, error) {
 		if deps.Engine == nil || deps.Store == nil {
 			return ackResponse{}, unavailable()
 		}
 		idStr, note := unpack(in)
-		eid, err := parseWaitlistID(idStr)
+		row, err := scopedEntry(ctx, deps, idStr, p)
 		if err != nil {
 			return ackResponse{}, err
 		}
-		if err := deps.Store.UpdateEntryStatus(ctx, eid, status, note); err != nil {
+		if err := deps.Store.UpdateEntryStatus(ctx, row.ID, status, note); err != nil {
 			return ackResponse{}, mapErr(err)
 		}
-		return ackResponse{OK: true, ID: eid.String()}, nil
+		return ackResponse{OK: true, ID: row.ID.String()}, nil
 	}
 }
 
 func deleteHandler(deps Deps) func(ctx context.Context, in DeleteInput, _ contract.Principal) (ackResponse, error) {
-	return func(ctx context.Context, in DeleteInput, _ contract.Principal) (ackResponse, error) {
+	return func(ctx context.Context, in DeleteInput, p contract.Principal) (ackResponse, error) {
 		if deps.Engine == nil || deps.Store == nil {
 			return ackResponse{}, unavailable()
 		}
-		eid, err := parseWaitlistID(in.ID)
+		row, err := scopedEntry(ctx, deps, in.ID, p)
 		if err != nil {
 			return ackResponse{}, err
 		}
-		if err := deps.Store.DeleteEntry(ctx, eid); err != nil {
+		if err := deps.Store.DeleteEntry(ctx, row.ID); err != nil {
 			return ackResponse{}, mapErr(err)
 		}
-		return ackResponse{OK: true, ID: eid.String()}, nil
+		return ackResponse{OK: true, ID: row.ID.String()}, nil
 	}
 }
 
@@ -285,6 +285,23 @@ func countsHandler(deps Deps) func(ctx context.Context, _ struct{}, p contract.P
 // ────────────────────────────────────────────────────────────────────
 // Helpers
 // ────────────────────────────────────────────────────────────────────
+
+// scopedEntry loads an entry of the operator's active app. Another app's
+// entry answers exactly like a missing one.
+func scopedEntry(ctx context.Context, deps Deps, rawID string, p contract.Principal) (*EntryRow, error) {
+	eid, err := parseWaitlistID(rawID)
+	if err != nil {
+		return nil, err
+	}
+	row, err := deps.Store.GetEntry(ctx, eid)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	if row == nil || row.AppID != authcontract.AppIDFromPrincipal(p, deps.Engine) {
+		return nil, mapErr(ErrNotFound)
+	}
+	return row, nil
+}
 
 func projectEntry(e *EntryRow) EntrySummary {
 	if e == nil {
@@ -332,6 +349,9 @@ func mapErr(err error) error {
 	var ce *contract.Error
 	if errors.As(err, &ce) {
 		return ce
+	}
+	if errors.Is(err, ErrNotFound) {
+		return &contract.Error{Code: contract.CodeNotFound, Message: "waitlist entry not found in this app"}
 	}
 	return &contract.Error{Code: contract.CodeInternal, Message: err.Error()}
 }

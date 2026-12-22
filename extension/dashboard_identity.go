@@ -24,6 +24,13 @@ package extension
 //	        operator is in the session's app. An org belongs to one app, so
 //	        it is dropped on a switch rather than carried somewhere it
 //	        means nothing. Chronicle reads it as its tenant dimension.
+//	authsome_cross_app
+//	        Set to "true" when the session belongs to the platform app and
+//	        holds platform-owner or platform-admin there, whichever app is
+//	        active. The contract handlers read it through
+//	        authcontract.MayActAcrossApps before app lifecycle, platform
+//	        role and global settings work. Role slugs alone cannot answer
+//	        that, because a tenant may name a role "platform-admin".
 //
 // "tenant_id" is deliberately NOT set. The two consumers that read it
 // disagree about what it is: Chronicle treats it as the tenant inside an app
@@ -41,12 +48,15 @@ package extension
 //
 // Scopes
 //
-// Extensions gate commands with "scope:<contributor>.admin", where
+// Extensions gate intents with "scope:<contributor>.admin", where
 // <contributor> is the name in their contract manifest (Chronicle declares
-// "scope:chronicle.admin"). An operator gets that scope for every contributor
-// registered with the dashboard when they hold an admin role: platform-owner,
-// platform-admin, owner or admin. Scopes are relative to the resolved app,
-// because the app_id claim is what bounds every query the scope unlocks.
+// "scope:chronicle.admin"). Authsome's own manifests do the same for every
+// intent the sign-in pages do not need: "scope:authsome.admin" for the core
+// ones and the plugin's name for a plugin's. An operator gets that scope for
+// every contributor registered with the dashboard when they hold an admin
+// role: platform-owner, platform-admin, owner or admin. Scopes are relative
+// to the resolved app, because the app_id claim is what bounds every query
+// the scope unlocks.
 // Dashboard.RoleScopes in the extension config adds explicit grants on top,
 // for a role that is not an admin but should reach one extension's gated
 // intents.
@@ -80,16 +90,6 @@ const (
 // adminScopeSuffix is appended to a contributor name to form its admin scope.
 const adminScopeSuffix = ".admin"
 
-// dashboardAdminRoles are the role slugs that earn "<contributor>.admin" for
-// every contributor. The platform pair are cross-app roles on the platform
-// app; owner and admin are the per-app pair every app is bootstrapped with.
-var dashboardAdminRoles = []string{
-	rbac.PlatformOwnerSlug,
-	rbac.PlatformAdminSlug,
-	rbac.AppOwnerSlug,
-	rbac.AppAdminSlug,
-}
-
 // crossAppRoles are the role slugs that let a platform-app session act in an
 // app other than its own. platform-user is left out on purpose: it is the
 // role every platform sign-up receives by default, so counting it would let
@@ -114,7 +114,7 @@ type dashboardScopes struct {
 func (s dashboardScopes) forRoles(roles []string) []string {
 	set := make(map[string]struct{})
 
-	if s.contributors != nil && hasAnyRole(roles, dashboardAdminRoles) {
+	if s.contributors != nil && hasAnyRole(roles, authcontract.DashboardAdminRoles) {
 		for _, name := range s.contributors() {
 			if name != "" {
 				set[name+adminScopeSuffix] = struct{}{}
@@ -181,7 +181,7 @@ func (c *authChecker) dashboardIdentity(ctx context.Context, r *http.Request, se
 	info := userToUserInfo(u)
 
 	appID := c.activeApp(ctx, r, sess)
-	claims := make(map[string]any, 3)
+	claims := make(map[string]any, 4)
 	if !appID.IsNil() {
 		claims[claimAppID] = appID.String()
 	}
@@ -192,6 +192,10 @@ func (c *authChecker) dashboardIdentity(ctx context.Context, r *http.Request, se
 	// never goes out without app_id. Chronicle refuses that shape anyway.
 	if !appID.IsNil() && appID == sess.AppID && !sess.OrgID.IsNil() {
 		claims[claimOrgID] = sess.OrgID.String()
+	}
+
+	if mayActAcrossApps(sess, platformAppID(c.engine)) {
+		claims[authcontract.ClaimCrossApp] = authcontract.CrossAppAllowed
 	}
 
 	info.Claims = claims

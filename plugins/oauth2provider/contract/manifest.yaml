@@ -7,15 +7,15 @@ contributor:
   capabilities: [auth.read, auth.write]
 
 intents:
-  - { name: oauth2.clients.list,         kind: query,   version: 1, capability: read }
-  - { name: oauth2.clients.detail,       kind: query,   version: 1, capability: read }
-  - { name: oauth2.clients.create,       kind: command, version: 1, capability: write, invalidates: [oauth2.clients.list] }
-  - { name: oauth2.clients.update,       kind: command, version: 1, capability: write, invalidates: [oauth2.clients.list, oauth2.clients.detail] }
-  - { name: oauth2.clients.delete,       kind: command, version: 1, capability: write, invalidates: [oauth2.clients.list, oauth2.clients.detail] }
-  - { name: oauth2.clients.rotateSecret, kind: command, version: 1, capability: write, invalidates: [oauth2.clients.detail] }
-  - { name: oauth2.issuer.info,          kind: query,   version: 1, capability: read }
-  - { name: oauth2.keys.list,            kind: query,   version: 1, capability: read }
-  - { name: oauth2.keys.rotate,          kind: command, version: 1, capability: write, invalidates: [oauth2.keys.list, oauth2.issuer.info] }
+  - { name: oauth2.clients.list,         kind: query,   version: 1, capability: read, requires: { all: ["scope:oauth2provider.admin"] } }
+  - { name: oauth2.clients.detail,       kind: query,   version: 1, capability: read, requires: { all: ["scope:oauth2provider.admin"] } }
+  - { name: oauth2.clients.create,       kind: command, version: 1, capability: write, invalidates: [oauth2.clients.list], requires: { all: ["scope:oauth2provider.admin"] } }
+  - { name: oauth2.clients.update,       kind: command, version: 1, capability: write, invalidates: [oauth2.clients.list, oauth2.clients.detail], requires: { all: ["scope:oauth2provider.admin"] } }
+  - { name: oauth2.clients.delete,       kind: command, version: 1, capability: write, invalidates: [oauth2.clients.list, oauth2.clients.detail], requires: { all: ["scope:oauth2provider.admin"] } }
+  - { name: oauth2.clients.rotateSecret, kind: command, version: 1, capability: write, invalidates: [oauth2.clients.detail], requires: { all: ["scope:oauth2provider.admin"] } }
+  - { name: oauth2.issuer.info,          kind: query,   version: 1, capability: read, requires: { all: ["scope:oauth2provider.admin"] } }
+  - { name: oauth2.keys.list,            kind: query,   version: 1, capability: read, requires: { all: ["scope:oauth2provider.admin"] } }
+  - { name: oauth2.keys.rotate,          kind: command, version: 1, capability: write, invalidates: [oauth2.keys.list, oauth2.issuer.info], requires: { all: ["scope:oauth2provider.admin"] } }
 
 queries:
   oauth2ClientList:

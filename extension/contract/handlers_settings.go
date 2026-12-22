@@ -30,6 +30,7 @@ import (
 	"strings"
 
 	"github.com/xraph/authsome/formconfig"
+	"github.com/xraph/authsome/id"
 	"github.com/xraph/authsome/settings"
 
 	"github.com/xraph/forge/extensions/dashboard/contract"
@@ -231,8 +232,11 @@ func settingsNamespaceHandler(deps Deps) func(ctx context.Context, in NamespaceI
 		if ns == "" {
 			return SettingsNamespaceResponse{}, &contract.Error{Code: contract.CodeBadRequest, Message: "namespace is required"}
 		}
-		opts := resolveOptsFromInput(in, deps, p)
-		resolved, err := mgr.ResolveAllForNamespace(ctx, ns, opts)
+		target, err := settingsTargetFor(ctx, deps, p, in.Scope, in.AppID, in.OrgID, in.UserID)
+		if err != nil {
+			return SettingsNamespaceResponse{}, err
+		}
+		resolved, err := mgr.ResolveAllForNamespace(ctx, ns, target.resolveOpts())
 		if err != nil {
 			return SettingsNamespaceResponse{}, mapEngineError(err)
 		}
@@ -262,8 +266,11 @@ func settingsUpdateHandler(deps Deps) func(ctx context.Context, in UpdateSetting
 			return AckResponse{}, &contract.Error{Code: contract.CodeUnavailable, Message: "settings manager not configured"}
 		}
 		updatedBy := principalAttribution(p)
-		scope, scopeID, appID, orgID := writeScopeFromInput(in.Scope, in.AppID, in.OrgID, in.UserID, deps, p)
-		if err := mgr.Set(ctx, key, in.Value, scope, scopeID, appID, orgID, updatedBy); err != nil {
+		target, err := settingsWriteTarget(ctx, deps, p, in.Scope, in.AppID, in.OrgID, in.UserID)
+		if err != nil {
+			return AckResponse{}, err
+		}
+		if err := mgr.Set(ctx, key, in.Value, target.scope, target.scopeID, target.appID, target.orgID, updatedBy); err != nil {
 			return AckResponse{}, mapEngineError(err)
 		}
 		return AckResponse{OK: true, ID: key}, nil
@@ -284,8 +291,11 @@ func settingsEnforceHandler(deps Deps) func(ctx context.Context, in EnforceSetti
 			return AckResponse{}, &contract.Error{Code: contract.CodeUnavailable, Message: "settings manager not configured"}
 		}
 		updatedBy := principalAttribution(p)
-		scope, scopeID, appID, orgID := writeScopeFromInput(in.Scope, in.AppID, in.OrgID, in.UserID, deps, p)
-		if err := mgr.Enforce(ctx, key, in.Value, scope, scopeID, appID, orgID, updatedBy); err != nil {
+		target, err := settingsWriteTarget(ctx, deps, p, in.Scope, in.AppID, in.OrgID, in.UserID)
+		if err != nil {
+			return AckResponse{}, err
+		}
+		if err := mgr.Enforce(ctx, key, in.Value, target.scope, target.scopeID, target.appID, target.orgID, updatedBy); err != nil {
 			return AckResponse{}, mapEngineError(err)
 		}
 		return AckResponse{OK: true, ID: key}, nil
@@ -305,8 +315,11 @@ func settingsUnenforceHandler(deps Deps) func(ctx context.Context, in UnenforceS
 		if mgr == nil {
 			return AckResponse{}, &contract.Error{Code: contract.CodeUnavailable, Message: "settings manager not configured"}
 		}
-		scope, scopeID, _, _ := writeScopeFromInput(in.Scope, in.AppID, in.OrgID, in.UserID, deps, p)
-		if err := mgr.Unenforce(ctx, key, scope, scopeID); err != nil {
+		target, err := settingsWriteTarget(ctx, deps, p, in.Scope, in.AppID, in.OrgID, in.UserID)
+		if err != nil {
+			return AckResponse{}, err
+		}
+		if err := mgr.Unenforce(ctx, key, target.scope, target.scopeID); err != nil {
 			return AckResponse{}, mapEngineError(err)
 		}
 		return AckResponse{OK: true, ID: key}, nil
@@ -336,7 +349,7 @@ func settingsListHandler(deps Deps) func(ctx context.Context, _ struct{}, _ cont
 }
 
 func settingsDetailHandler(deps Deps) func(ctx context.Context, in GetSettingInput, _ contract.Principal) (GetSettingResponse, error) {
-	return func(ctx context.Context, in GetSettingInput, _ contract.Principal) (GetSettingResponse, error) {
+	return func(ctx context.Context, in GetSettingInput, p contract.Principal) (GetSettingResponse, error) {
 		if deps.Engine == nil {
 			return GetSettingResponse{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
 		}
@@ -348,13 +361,21 @@ func settingsDetailHandler(deps Deps) func(ctx context.Context, in GetSettingInp
 		if key == "" {
 			return GetSettingResponse{}, &contract.Error{Code: contract.CodeBadRequest, Message: "key is required"}
 		}
-		val, err := mgr.Resolve(ctx, key, settings.ResolveOpts{AppID: defaultAppID(deps.Engine).String()})
+		val, err := mgr.Resolve(ctx, key, settings.ResolveOpts{AppID: AppIDFromPrincipal(p, deps.Engine).String()})
 		if err != nil {
 			return GetSettingResponse{}, mapEngineError(err)
+		}
+		if def := mgr.Definition(key); def != nil && def.Sensitive && len(val) > 0 {
+			val = redactedValue
 		}
 		return GetSettingResponse{Key: key, Value: val}, nil
 	}
 }
+
+// redactedValue stands in for a sensitive setting's value on the way out. An
+// app that sets nothing inherits the global value, so echoing it would show
+// the deployment's secret to every app's admin.
+var redactedValue = json.RawMessage(`"***"`)
 
 func projectSettingDef(def *settings.Definition) SettingDefinition {
 	if def == nil {
@@ -395,7 +416,7 @@ func projectSettingField(r *settings.ResolvedSetting) SettingField {
 	// validation hints still flow so the form can still render an input
 	// (typed by the user) and submit; only the read-back is hidden.
 	if def.Sensitive && len(r.EffectiveValue) > 0 {
-		out.EffectiveValue = json.RawMessage(`"***"`)
+		out.EffectiveValue = redactedValue
 	}
 	if def.UI != nil {
 		ui := def.UI
@@ -504,47 +525,88 @@ func groupResolved(resolved []*settings.ResolvedSetting) []SettingCategory {
 	return out
 }
 
-// resolveOptsFromInput builds a settings.ResolveOpts from a wire-side
-// NamespaceInput. For "app" scope without an explicit AppID, the
-// principal's app is used; for "global" the IDs are zeroed.
-func resolveOptsFromInput(in NamespaceInput, deps Deps, p contract.Principal) settings.ResolveOpts {
-	scope := strings.ToLower(in.Scope)
-	out := settings.ResolveOpts{}
-	switch scope {
-	case "app", "":
-		out.AppID = firstNonEmpty(in.AppID, AppIDFromPrincipal(p, deps.Engine).String())
-	case "org":
-		out.AppID = firstNonEmpty(in.AppID, AppIDFromPrincipal(p, deps.Engine).String())
-		out.OrgID = in.OrgID
-	case "user":
-		out.AppID = firstNonEmpty(in.AppID, AppIDFromPrincipal(p, deps.Engine).String())
-		out.OrgID = in.OrgID
-		out.UserID = firstNonEmpty(in.UserID, principalSubjectID(p))
-	case "global":
-		// no IDs — global resolution
-	}
-	return out
+// settingsTarget is a scope and the IDs that go with it, checked against the
+// active app.
+type settingsTarget struct {
+	scope   settings.Scope
+	scopeID string
+	appID   string
+	orgID   string
+	userID  string
 }
 
-// writeScopeFromInput translates a wire-side scope+IDs to the
-// (scope, scopeID, appID, orgID) tuple expected by mgr.Set / Enforce.
-// Empty scope defaults to ScopeApp at the principal's app — preserves
-// the v1 settings.update handler's behaviour for legacy callers.
-func writeScopeFromInput(scopeStr, appID, orgID, userID string, deps Deps, p contract.Principal) (scope settings.Scope, scopeID, resolvedAppID, resolvedOrgID string) {
-	scopeKey := strings.ToLower(scopeStr)
-	resolvedApp := firstNonEmpty(appID, AppIDFromPrincipal(p, deps.Engine).String())
-	switch scopeKey {
-	case "global":
-		return settings.ScopeGlobal, "", "", ""
-	case "org":
-		return settings.ScopeOrg, orgID, resolvedApp, orgID
-	case "user":
-		uid := firstNonEmpty(userID, principalSubjectID(p))
-		return settings.ScopeUser, uid, resolvedApp, orgID
-	case "app", "":
-		return settings.ScopeApp, resolvedApp, resolvedApp, ""
+func (t settingsTarget) resolveOpts() settings.ResolveOpts {
+	return settings.ResolveOpts{AppID: t.appID, OrgID: t.orgID, UserID: t.userID}
+}
+
+// settingsTargetFor turns a wire-side scope and IDs into a settingsTarget.
+//
+// appId may be left out or name the active app. Any other app answers "not
+// found", platform operators included: they switch apps first, so that the
+// app a change lands in is always the one the dashboard shows. Organizations
+// and users have to belong to the active app. An empty or unknown scope is
+// the app scope, which is what the v1 settings.update callers rely on, and an
+// empty user is the caller.
+func settingsTargetFor(ctx context.Context, deps Deps, p contract.Principal, scope, appID, orgID, userID string) (settingsTarget, error) {
+	eng := deps.Engine
+	active := AppIDFromPrincipal(p, eng)
+	scope = strings.ToLower(strings.TrimSpace(scope))
+	if appID != "" && appID != active.String() {
+		return settingsTarget{}, notFound()
 	}
-	return settings.ScopeApp, resolvedApp, resolvedApp, ""
+	if scope == string(settings.ScopeGlobal) {
+		return settingsTarget{scope: settings.ScopeGlobal}, nil
+	}
+
+	out := settingsTarget{scope: settings.ScopeApp, scopeID: active.String(), appID: active.String()}
+	switch scope {
+	case string(settings.ScopeOrg):
+		if orgID == "" {
+			return settingsTarget{}, &contract.Error{Code: contract.CodeBadRequest, Message: "orgId is required for the org scope"}
+		}
+		out.scope, out.scopeID = settings.ScopeOrg, orgID
+	case string(settings.ScopeUser):
+		uid, err := parseUserID(firstNonEmpty(userID, principalSubjectID(p)))
+		if err != nil {
+			return settingsTarget{}, err
+		}
+		if _, err := scopedUser(ctx, eng, p, uid); err != nil {
+			return settingsTarget{}, err
+		}
+		out.scope, out.scopeID, out.userID = settings.ScopeUser, uid.String(), uid.String()
+	default:
+		return out, nil
+	}
+
+	if orgID != "" {
+		oid, err := id.ParseOrgID(orgID)
+		if err != nil {
+			return settingsTarget{}, &contract.Error{Code: contract.CodeBadRequest, Message: "invalid org id: " + err.Error()}
+		}
+		org, err := eng.Store().GetOrganization(ctx, oid)
+		if err != nil {
+			return settingsTarget{}, mapEngineError(err)
+		}
+		if err := inActiveApp(p, eng, org.AppID); err != nil {
+			return settingsTarget{}, err
+		}
+		out.orgID = orgID
+	}
+	return out, nil
+}
+
+// settingsWriteTarget is settingsTargetFor for a write. The global scope
+// reaches every app, so writing there takes a platform owner, as it does in
+// the REST API.
+func settingsWriteTarget(ctx context.Context, deps Deps, p contract.Principal, scope, appID, orgID, userID string) (settingsTarget, error) {
+	target, err := settingsTargetFor(ctx, deps, p, scope, appID, orgID, userID)
+	if err != nil {
+		return settingsTarget{}, err
+	}
+	if target.scope == settings.ScopeGlobal && !isPlatformOwner(p) {
+		return settingsTarget{}, denied("Only a platform owner may change global settings")
+	}
+	return target, nil
 }
 
 func principalSubjectID(p contract.Principal) string {
@@ -590,8 +652,8 @@ func namespaceDisplayName(ns string) string {
 
 // principalAttribution returns the principal's Subject for audit /
 // updatedBy attribution. Returns "" for anonymous requests rather
-// than rejecting — write authorisation belongs in the intent's
-// requires predicate, not in handler-level subject parsing.
+// than rejecting: the intent's requires predicate and
+// settingsWriteTarget decide who may write, not subject parsing here.
 //
 // The settings.Manager treats updatedBy as opaque audit metadata; it
 // doesn't validate the string as a UserID. principalUserID (used by
