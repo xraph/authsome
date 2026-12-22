@@ -31,6 +31,22 @@ Existing rows are backfilled during the migration.
   account to duplicate, and the identity provider has already proven the
   inbox.
 
+### Dependencies
+
+- keysmith 1.10.0, which closes two security problems. Its engine now checks
+  that a key belongs to the caller's tenant before it reads, rotates, suspends
+  or revokes it by ID, and its `KeyValidationFailed` hooks get a hint in place
+  of the raw key. If a hook of yours logged that argument, treat the keys in
+  those logs as exposed and rotate them.
+- `RevokeKey` on the keysmith-backed `Engine.KeyManager()` answers
+  `keysmith.ErrKeyNotFound` when the context carries another organization than
+  the one the key was created in, or an app with no organization. Revoke it
+  with that organization on the context. A context with no scope at all still
+  works.
+- API keys managed through `Engine.APIKeyStore()`, the API key plugin and the
+  dashboard work as before. They are stored under the app's ID, so keysmith's
+  own API and engine no longer find them by ID from a user's session.
+
 ## v1.12.2 (unreleased)
 
 No migrations.
