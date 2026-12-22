@@ -20,6 +20,7 @@ import (
 	"github.com/xraph/authsome/apikey"
 	"github.com/xraph/authsome/id"
 	"github.com/xraph/authsome/middleware"
+	"github.com/xraph/authsome/store"
 
 	"github.com/xraph/forge/extensions/dashboard/contract"
 
@@ -95,8 +96,7 @@ func apikeysListHandler(deps Deps) func(ctx context.Context, _ struct{}, p contr
 		if deps.Engine == nil {
 			return APIKeyListResponse{}, unavailable()
 		}
-		store := deps.Engine.APIKeyStore()
-		list, err := store.ListAPIKeysByApp(ctx, authcontract.AppIDFromPrincipal(p, deps.Engine))
+		list, err := deps.Engine.APIKeyStore().ListAPIKeysByApp(ctx, authcontract.AppIDFromPrincipal(p, deps.Engine))
 		if err != nil {
 			return APIKeyListResponse{}, mapErr(err)
 		}
@@ -119,7 +119,6 @@ func apikeysCreateHandler(deps Deps) func(ctx context.Context, in CreateAPIKeyIn
 		if deps.Engine == nil {
 			return CreateAPIKeyResponse{}, unavailable()
 		}
-		store := deps.Engine.APIKeyStore()
 		name := strings.TrimSpace(in.Name)
 		if name == "" {
 			return CreateAPIKeyResponse{}, badReq("name is required")
@@ -127,6 +126,9 @@ func apikeysCreateHandler(deps Deps) func(ctx context.Context, in CreateAPIKeyIn
 		uid, err := parseUserID(in.UserID)
 		if err != nil {
 			return CreateAPIKeyResponse{}, err
+		}
+		if ownerErr := assertKeyOwner(ctx, deps, uid, p); ownerErr != nil {
+			return CreateAPIKeyResponse{}, ownerErr
 		}
 		// apikey.GenerateKey produces (raw, hash, prefix). We persist
 		// the hash + prefix and hand `raw` back to the caller — they
@@ -144,7 +146,7 @@ func apikeysCreateHandler(deps Deps) func(ctx context.Context, in CreateAPIKeyIn
 			KeyPrefix: prefix,
 			Scopes:    in.Scopes,
 		}
-		if err := store.CreateAPIKey(ctx, k); err != nil {
+		if err := deps.Engine.APIKeyStore().CreateAPIKey(ctx, k); err != nil {
 			return CreateAPIKeyResponse{}, mapErr(err)
 		}
 		return CreateAPIKeyResponse{
@@ -154,41 +156,31 @@ func apikeysCreateHandler(deps Deps) func(ctx context.Context, in CreateAPIKeyIn
 	}
 }
 
-func apikeysRevokeHandler(deps Deps) func(ctx context.Context, in RevokeAPIKeyInput, _ contract.Principal) (ackResponse, error) {
-	return func(ctx context.Context, in RevokeAPIKeyInput, _ contract.Principal) (ackResponse, error) {
+func apikeysRevokeHandler(deps Deps) func(ctx context.Context, in RevokeAPIKeyInput, p contract.Principal) (ackResponse, error) {
+	return func(ctx context.Context, in RevokeAPIKeyInput, p contract.Principal) (ackResponse, error) {
 		if deps.Engine == nil {
 			return ackResponse{}, unavailable()
 		}
-		store := deps.Engine.APIKeyStore()
-		kid, err := parseAPIKeyID(in.ID)
+		k, err := scopedKey(ctx, deps, in.ID, p)
 		if err != nil {
 			return ackResponse{}, err
 		}
-		k, err := store.GetAPIKey(ctx, kid)
-		if err != nil {
-			return ackResponse{}, mapErr(err)
-		}
 		k.Revoked = true
-		if err := store.UpdateAPIKey(ctx, k); err != nil {
+		if err := deps.Engine.APIKeyStore().UpdateAPIKey(ctx, k); err != nil {
 			return ackResponse{}, mapErr(err)
 		}
-		return ackResponse{OK: true, ID: kid.String()}, nil
+		return ackResponse{OK: true, ID: k.ID.String()}, nil
 	}
 }
 
-func apikeysDetailHandler(deps Deps) func(ctx context.Context, in GetAPIKeyInput, _ contract.Principal) (APIKeyDetail, error) {
-	return func(ctx context.Context, in GetAPIKeyInput, _ contract.Principal) (APIKeyDetail, error) {
+func apikeysDetailHandler(deps Deps) func(ctx context.Context, in GetAPIKeyInput, p contract.Principal) (APIKeyDetail, error) {
+	return func(ctx context.Context, in GetAPIKeyInput, p contract.Principal) (APIKeyDetail, error) {
 		if deps.Engine == nil {
 			return APIKeyDetail{}, unavailable()
 		}
-		store := deps.Engine.APIKeyStore()
-		kid, err := parseAPIKeyID(in.ID)
+		k, err := scopedKey(ctx, deps, in.ID, p)
 		if err != nil {
 			return APIKeyDetail{}, err
-		}
-		k, err := store.GetAPIKey(ctx, kid)
-		if err != nil {
-			return APIKeyDetail{}, mapErr(err)
 		}
 		d := APIKeyDetail{
 			APIKeySummary: projectAPIKey(k),
@@ -208,6 +200,43 @@ func apikeysDetailHandler(deps Deps) func(ctx context.Context, in GetAPIKeyInput
 // ────────────────────────────────────────────────────────────────────
 // Helpers
 // ────────────────────────────────────────────────────────────────────
+
+// scopedKey loads the key rawID names and answers NOT_FOUND unless it belongs
+// to the app the principal acts in. The stores look a key up by ID alone, so
+// this is the check that keeps one app's operator out of another app's keys,
+// and the shared answer keeps them from learning that the key exists.
+func scopedKey(ctx context.Context, deps Deps, rawID string, p contract.Principal) (*apikey.APIKey, error) {
+	kid, err := parseAPIKeyID(rawID)
+	if err != nil {
+		return nil, err
+	}
+	k, err := deps.Engine.APIKeyStore().GetAPIKey(ctx, kid)
+	if err != nil && !errors.Is(err, store.ErrNotFound) && !errors.Is(err, apikey.ErrNotFound) {
+		return nil, mapErr(err)
+	}
+	if err != nil || k == nil || k.AppID != authcontract.AppIDFromPrincipal(p, deps.Engine) {
+		return nil, &contract.Error{Code: contract.CodeNotFound, Message: "API key not found in this app"}
+	}
+	return k, nil
+}
+
+// assertKeyOwner checks that a new key may be bound to uid. The key signs its
+// requests in as that user, so they must be a user of the app the principal
+// acts in, or the principal themselves: a platform operator who switched to a
+// tenant app has no user record there.
+func assertKeyOwner(ctx context.Context, deps Deps, uid id.UserID, p contract.Principal) error {
+	if p.User != nil && p.User.Subject == uid.String() {
+		return nil
+	}
+	u, err := deps.Engine.GetUser(ctx, uid)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return mapErr(err)
+	}
+	if err != nil || u == nil || u.AppID != authcontract.AppIDFromPrincipal(p, deps.Engine) {
+		return &contract.Error{Code: contract.CodeNotFound, Message: "user not found in this app"}
+	}
+	return nil
+}
 
 func projectAPIKey(k *apikey.APIKey) APIKeySummary {
 	if k == nil {
