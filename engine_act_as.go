@@ -12,6 +12,10 @@ import (
 	"github.com/xraph/authsome/rbac"
 )
 
+// ErrImpersonationCeiling is returned by Engine.Impersonate when the target
+// holds something the caller does not. See Engine.MayActAs.
+var ErrImpersonationCeiling = errors.New("authsome: cannot impersonate a user who holds more than you do")
+
 // slugMatchedBy lists, for each role slug that confers authority by its name,
 // the slugs that confer at least as much. Comparing permissions alone is not
 // enough: the platform-owner routes and the dashboard's admin scopes look at
@@ -24,7 +28,8 @@ var slugMatchedBy = map[string][]string{
 }
 
 // MayActAs reports whether callerID may be handed a credential that signs in
-// as targetID in appID, such as an API key bound to that user. It is false
+// as targetID in appID, such as an API key bound to that user or a session
+// that impersonates them. It is false
 // when the target holds anything the caller does not, which makes it the same
 // ceiling as the one on granting a role: a role the caller could not grant
 // must not be reachable by borrowing a user who has it.

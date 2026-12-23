@@ -898,7 +898,7 @@ Delete a branding configuration.
 
 ### `POST /admin/impersonate/:userId`
 
-Start an impersonation session for the user in the path. Requires admin role. No body. `POST /admin/impersonate/stop` ends it.
+Start an impersonation session for the user in the path. Requires the `manage`/`user` permission. Returns `403` if the user holds a role or permission that you lack. No body. `POST /admin/impersonate/stop` ends it.
 
 The admin API has many more routes under `/admin` (users, bulk operations, apps, client configs, settings, OAuth clients, SSO connections); the OpenAPI document at `/.well-known/authsome/openapi` lists them all.
 

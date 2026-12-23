@@ -752,6 +752,21 @@ func (e *Engine) rotateSession(ctx context.Context, sess *session.Session, opts 
 		}
 	}
 
+	// A refresh hands the admin a new session as the target, so it is held to
+	// the ceiling Impersonate applies. The target may have gained a role since,
+	// the admin may have lost one, or the session may predate the ceiling. The
+	// access token still in circulation is no better, so the session ends.
+	if sess.ActorGrant == principal.GrantImpersonation {
+		may, mayErr := e.MayActAs(ctx, sess.AppID, sess.ImpersonatedBy(), sess.UserID)
+		if mayErr != nil {
+			return nil, fmt.Errorf("authsome: refresh session: compare roles: %w", mayErr)
+		}
+		if !may {
+			_ = e.store.DeleteSession(ctx, sess.ID) //nolint:errcheck // best-effort cleanup
+			return nil, account.ErrInvalidCredentials
+		}
+	}
+
 	// Capture the pre-rotation access token hash. The rotation below is
 	// committed via a compare-and-swap keyed on this value, so two concurrent
 	// refreshes presenting the same token cannot both persist their
@@ -3422,6 +3437,11 @@ func (e *Engine) ExportUserData(ctx context.Context, userID id.UserID) (*UserExp
 // session. adminID is whatever user the caller resolved, and for an agent
 // session that is the delegating admin, so the permission the caller checked
 // says nothing about who is really asking.
+//
+// It returns ErrImpersonationCeiling when the target holds a role or a
+// permission adminID does not (see MayActAs). The session evaluates as the
+// target alone, so without this it would hand the admin everything the target
+// has.
 func (e *Engine) Impersonate(ctx context.Context, adminID, targetID id.UserID, opts ...ImpersonateOption) (*user.User, *session.Session, error) {
 	if err := middleware.RefuseDelegated(ctx); err != nil {
 		return nil, nil, err
@@ -3440,6 +3460,14 @@ func (e *Engine) Impersonate(ctx context.Context, adminID, targetID id.UserID, o
 	u, err := e.store.GetUser(ctx, targetID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("authsome: impersonate: get target user: %w", err)
+	}
+
+	may, err := e.MayActAs(ctx, u.AppID, adminID, targetID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("authsome: impersonate: compare roles: %w", err)
+	}
+	if !may {
+		return nil, nil, ErrImpersonationCeiling
 	}
 
 	// Apply the app's DPoP mandate. This mint does not go through

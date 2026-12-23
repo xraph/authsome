@@ -51,7 +51,7 @@ Root package. Exports the engine constructor, configuration types, and functiona
 | `Engine.ResetPassword(ctx, token, newPassword)` | Complete password reset |
 | `Engine.ChangePassword(ctx, userID, current, new)` | Change password |
 | `Engine.VerifyEmail(ctx, token)` | Verify email address |
-| `Engine.Impersonate(ctx, adminID, targetID, ...ImpersonateOption)` | Create an impersonation session |
+| `Engine.Impersonate(ctx, adminID, targetID, ...ImpersonateOption)` | Create an impersonation session. Returns `ErrImpersonationCeiling` if the target holds more than the admin |
 | `Engine.ListSessions(ctx, userID)` | List user sessions |
 | `Engine.RevokeSession(ctx, sessionID)` | Revoke a specific session |
 | `Engine.RevokeOtherUserSessions(ctx, userID, keep)` | Revoke a user's other sessions |
