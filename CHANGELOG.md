@@ -31,6 +31,17 @@ No migrations.
   holds more than the admin by then, the refresh fails and the session ends.
 - A plugin that issues credentials for another user can ask the same question
   through `Engine.MayActAs` (`plugin.ActAsChecker`).
+- The dashboard no longer accepts a token issued to an OAuth client. If an
+  admin signed in to a third-party app through authsome, that app could send
+  the token it got to the dashboard, as a cookie or in the `Authorization`
+  header, and act as the admin there, even with `openid` alone. Such a token
+  now reads as signed out, opaque or JWT, and in client mode too. Signing in
+  to the dashboard yourself is unchanged.
+- `GET /v1/ssf/admin/streams` answers 401 to an OAuth client's token. It
+  listed the app's Shared Signals streams to one. The stream secrets were
+  never in the list.
+- `POST /v1/introspect` returns `client_id` for a token issued to an OAuth
+  client, whoever asks. Without it, that token looks like the user's own.
 
 What to change when you upgrade:
 
@@ -47,6 +58,15 @@ What to change when you upgrade:
   `authsome.ErrImpersonationCeiling`. The `adminID` you pass is now compared
   with the target, so it has to be a real user who holds the roles. A
   placeholder ID can only impersonate users with no roles.
+- If a script or tool calls the dashboard with a token it got through an OAuth
+  client, it stops working. Sign in as the user instead, or call the REST API
+  with an API key.
+- In client mode, upgrade the identity server as well as the services. An
+  upgraded service in front of an older server recognises an OAuth token by
+  its scopes, and misses one granted no scopes at all.
+- If a service of yours trusts `user_id` from introspection, check `client_id`
+  too. When it is set, an app is calling with the scopes in `scope`, and the
+  user is not there.
 
 ## v1.13.0
 

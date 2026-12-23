@@ -55,18 +55,24 @@ func TestAuthChecker_AgentSessionGetsNoIdentity(t *testing.T) {
 // Client mode checks the token by introspection. The response names the
 // delegating user, so the checker reads principal_kind and delegated and
 // gives an agent or delegated token no identity. A server that predates the
-// fields sends neither, and its tokens resolve as before.
+// fields sends neither, and its tokens resolve as before. An OAuth client's
+// token is told apart by client_id, or by its scopes on an older server.
 func TestClientAuthChecker_DelegatedTokenGetsNoIdentity(t *testing.T) {
 	cases := map[string]struct {
 		kind      string
 		delegated bool
+		clientID  string
+		scope     string
 		want      bool
 	}{
-		"user's own":           {"user", false, true},
-		"older server":         {"", false, true},
-		"agent":                {"agent", true, false},
-		"token exchange":       {"user", true, false},
-		"agent, no delegation": {"agent", false, false},
+		"user's own":                 {kind: "user", want: true},
+		"older server":               {want: true},
+		"agent":                      {kind: "agent", delegated: true},
+		"token exchange":             {kind: "user", delegated: true},
+		"agent, no delegation":       {kind: "agent"},
+		"oauth client":               {kind: "user", clientID: "third-party", scope: "openid"},
+		"oauth client, no scopes":    {kind: "user", clientID: "third-party"},
+		"oauth client, older server": {kind: "user", scope: "openid"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -75,7 +81,7 @@ func TestClientAuthChecker_DelegatedTokenGetsNoIdentity(t *testing.T) {
 				resp := authclient.IntrospectResponse{
 					Active: true, UserID: userID, AppID: id.NewAppID().String(), SessionID: id.NewSessionID().String(),
 					User:          &authclient.IntrospectUser{ID: userID, Email: "dash@test.com"},
-					PrincipalKind: tc.kind, Delegated: tc.delegated,
+					PrincipalKind: tc.kind, Delegated: tc.delegated, ClientID: tc.clientID, Scope: tc.scope,
 				}
 				w.Header().Set("Content-Type", "application/json")
 				_ = json.NewEncoder(w).Encode(resp)

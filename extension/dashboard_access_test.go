@@ -70,13 +70,13 @@ type accessFixture struct {
 	waitlist *waitlist.MemoryStore
 }
 
-func newAccessFixture(t *testing.T) *accessFixture {
+func newAccessFixture(t *testing.T, opts ...authsome.Option) *accessFixture {
 	t.Helper()
 
 	wlStore := waitlist.NewMemoryStore()
 	wl := waitlist.New()
 	wl.SetWaitlistStore(wlStore)
-	f := newIdentityFixtureWith(t, nil, authsome.WithPlugin(orgplugin.New()), authsome.WithPlugin(wl))
+	f := newIdentityFixtureWith(t, nil, append(opts, authsome.WithPlugin(orgplugin.New()), authsome.WithPlugin(wl))...)
 
 	e := New()
 	e.SetLogger(forge.NewNoopLogger())

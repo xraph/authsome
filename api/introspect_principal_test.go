@@ -64,6 +64,12 @@ func TestIntrospect_ReportsPrincipalKindAndDelegation(t *testing.T) {
 	assert.Equal(t, "user", got["principal_kind"])
 	assert.Equal(t, true, got["delegated"])
 
+	// An OAuth client's token reads as its user's but for the client_id.
+	assert.NotContains(t, introspect(t, router, eng, human), "client_id")
+	got = introspect(t, router, eng, mint(func(s *session.Session) { s.ClientID = "third-party" }))
+	assert.Equal(t, "user", got["principal_kind"])
+	assert.Equal(t, "third-party", got["client_id"])
+
 	// A service account registered with the agent kind, acting as itself.
 	svc, err := account.NewSession(humanSess.AppID, id.UserID{}, account.SessionConfig{
 		TokenTTL: 15 * time.Minute, RefreshTokenTTL: 15 * time.Minute,
@@ -107,6 +113,14 @@ func TestIntrospect_JWTReportsPrincipalKind(t *testing.T) {
 	got := introspect(t, router, eng, sign(""))
 	assert.Equal(t, "user", got["principal_kind"])
 	assert.NotContains(t, got, "delegated")
+	assert.NotContains(t, got, "client_id")
+
+	clientToken, err := jwtFmt.GenerateAccessToken(tokenformat.TokenClaims{
+		UserID: id.NewUserID().String(), AppID: testAppIDStr, SessionID: id.NewSessionID().String(),
+		ClientID: "third-party", IssuedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour),
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "third-party", introspect(t, router, eng, clientToken)["client_id"])
 
 	got = introspect(t, router, eng, sign("agent"))
 	assert.Equal(t, "agent", got["principal_kind"])

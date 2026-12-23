@@ -250,6 +250,8 @@ In client mode the extension validates incoming tokens against the remote deploy
 
 When the Forge dashboard extension is present, Authsome registers as its authentication provider and contributes its pages through the dashboard contract.
 
+The dashboard needs a user who signed in. An API key, an agent or token-exchange session, and a token issued to an OAuth client all read as signed out, even when the user behind them is an admin.
+
 ### What the dashboard knows about the operator
 
 Every request the dashboard makes to a contract contributor carries a principal built from the signed-in session. If you're writing an extension that plugs into the dashboard, this is what you get to work with.

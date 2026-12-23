@@ -54,3 +54,28 @@ func TestIntrospect_GatedAndMinimal(t *testing.T) {
 	assert.Contains(t, resp, "user", "manage on app shows the user block")
 	assert.NotEmpty(t, resp["app_id"])
 }
+
+// A caller who doesn't manage the app still learns that a token belongs to an
+// OAuth client, or it would take the token for the user's own.
+func TestIntrospect_PlainCallerSeesTheClient(t *testing.T) {
+	a, eng := newBootstrappedAPI(t)
+	router := withTestKey(a.Handler())
+	_, token, _ := signUp(t, eng, "introspect-client@test.com", "SecureP@ss123")
+	ctx := context.Background()
+	sess, err := eng.ResolveSessionByToken(ctx, token)
+	require.NoError(t, err)
+	sess.ClientID = "third-party"
+	require.NoError(t, eng.Store().UpdateSession(ctx, sess))
+
+	body, err := json.Marshal(map[string]string{"token": token})
+	require.NoError(t, err)
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/introspect", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, asCaller(t, req, eng))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var resp map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+	assert.NotContains(t, resp, "app_id", "the caller got the short answer")
+	assert.Equal(t, "third-party", resp["client_id"])
+}

@@ -72,6 +72,14 @@ func (c *authChecker) CheckAuth(ctx context.Context, r *http.Request) (*dashauth
 		return nil, nil
 	}
 
+	// An OAuth client's token carries its user's UserID as well, and it was
+	// issued for the scopes they agreed to. Running the dashboard is not one
+	// a client can ask for. The API holds the token back the same way
+	// (middleware.RequireScope), but this checker reads the session itself.
+	if sess.ClientID != "" {
+		return nil, nil
+	}
+
 	u, err := c.engine.ResolveUser(ctx, sess.UserID.String())
 	if err != nil {
 		return nil, nil
@@ -125,6 +133,13 @@ func (c *clientAuthChecker) CheckAuth(ctx context.Context, r *http.Request) (*da
 	// details alone would open the dashboard to the agent. A server that
 	// predates these fields sends neither, which reads as the user's own.
 	if resp.Delegated || (resp.PrincipalKind != "" && resp.PrincipalKind != "user") {
+		return nil, nil
+	}
+
+	// An OAuth client's token, as in authChecker.CheckAuth. A server that
+	// predates client_id still reports the token's scopes, and a user's own
+	// sign-in has none.
+	if resp.ClientID != "" || resp.Scope != "" {
 		return nil, nil
 	}
 

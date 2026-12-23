@@ -967,6 +967,7 @@ export interface IntrospectResponse {
   active: boolean;
   app_id?: string;
   aud?: string[];
+  client_id?: string;
   cnf?: IntrospectConfirmation;
   delegated?: boolean;
   env_id?: string;

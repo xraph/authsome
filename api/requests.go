@@ -718,6 +718,7 @@ type IntrospectResponse struct {
 	ExpiresAt string          `json:"expires_at,omitempty" description:"Token expiration time (RFC 3339)"`
 	Audience  []string        `json:"aud,omitempty" description:"Resource identifiers this token is valid for (RFC 8707)"`
 	Scope     string          `json:"scope,omitempty" description:"Space-separated scopes the token was issued with"`
+	ClientID  string          `json:"client_id,omitempty" description:"OAuth2 client the token was issued to, absent for a user's own sign-in"`
 	User      *IntrospectUser `json:"user,omitempty" description:"Resolved user details (callers with manage on app only)"`
 
 	// Confirmation carries the RFC 7800 cnf claim for a DPoP-bound token

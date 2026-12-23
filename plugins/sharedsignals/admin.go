@@ -387,6 +387,16 @@ func (p *Plugin) handleCreateStream(ctx forge.Context) error {
 }
 
 func (p *Plugin) handleListStreams(ctx forge.Context) error {
+	// SessionGuard passes any token that resolves, an OAuth client's
+	// included. The auth middleware holds that one back, so it arrives here
+	// with nobody on the request, and with no permission check on this route
+	// to notice.
+	_, hasUser := middleware.UserIDFrom(ctx.Context())
+	_, hasPrincipal := middleware.PrincipalFrom(ctx.Context())
+	if !hasUser && !hasPrincipal {
+		return forge.Unauthorized("authentication required")
+	}
+
 	appID, _, err := p.requestScope(ctx)
 	if err != nil {
 		return err

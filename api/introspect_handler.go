@@ -74,6 +74,7 @@ func (a *API) handleIntrospect(ctx forge.Context, req *IntrospectRequest) (*Intr
 			ExpiresAt: claims.ExpiresAt.Format(time.RFC3339),
 			Audience:  claims.Audience,
 			Scope:     strings.Join(claims.Scopes, " "),
+			ClientID:  claims.ClientID,
 		}
 		resp.Confirmation = confirmationFor(claims.DPoPJKT)
 		resp.PrincipalKind, resp.Delegated = jwtPrincipal(claims)
@@ -108,6 +109,7 @@ func (a *API) handleIntrospect(ctx forge.Context, req *IntrospectRequest) (*Intr
 		ExpiresAt: sess.ExpiresAt.Format(time.RFC3339),
 		Audience:  sess.Audience,
 		Scope:     strings.Join(sess.Scopes, " "),
+		ClientID:  sess.ClientID,
 	}
 	resp.Confirmation = confirmationFor(sess.DPoPJKT)
 	resp.PrincipalKind = string(sess.Subject().Kind)
@@ -152,7 +154,9 @@ func (a *API) introspectionFor(ctx forge.Context, full *IntrospectResponse) *Int
 		Audience:     full.Audience,
 		Confirmation: full.Confirmation,
 		// A resource server needs these to enforce the token, the same as
-		// cnf: an agent token otherwise passes for its user's.
+		// cnf: an agent's or an OAuth client's token otherwise passes for
+		// its user's.
+		ClientID:      full.ClientID,
 		PrincipalKind: full.PrincipalKind,
 		Delegated:     full.Delegated,
 	}

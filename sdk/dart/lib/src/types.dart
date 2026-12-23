@@ -4746,6 +4746,7 @@ class IntrospectResponse {
   final bool active;
   final String? appId;
   final List<String>? aud;
+  final String? clientId;
   final IntrospectConfirmation? cnf;
   final bool? delegated;
   final String? envId;
@@ -4761,6 +4762,7 @@ class IntrospectResponse {
     required this.active,
     this.appId,
     this.aud,
+    this.clientId,
     this.cnf,
     this.delegated,
     this.envId,
@@ -4778,6 +4780,7 @@ class IntrospectResponse {
       active: json['active'] as bool,
       appId: json['app_id'] as String?,
       aud: json['aud'] == null ? null : (json['aud'] as List).map((e) => e as String).toList(),
+      clientId: json['client_id'] as String?,
       cnf: json['cnf'] == null ? null : IntrospectConfirmation.fromJson(Map<String, dynamic>.from(json['cnf'] as Map)),
       delegated: json['delegated'] as bool?,
       envId: json['env_id'] as String?,
@@ -4796,6 +4799,7 @@ class IntrospectResponse {
       'active': active,
       if (appId != null) 'app_id': appId,
       if (aud != null) 'aud': aud,
+      if (clientId != null) 'client_id': clientId,
       if (cnf != null) 'cnf': cnf?.toJson(),
       if (delegated != null) 'delegated': delegated,
       if (envId != null) 'env_id': envId,

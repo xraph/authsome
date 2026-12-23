@@ -46,12 +46,9 @@ var extensionAgentSafe = map[string]bool{
 	"POST /authsome/v1/introspect":   true,
 }
 
-// The table test in api builds its own wiring, so it would stay green if the
-// extension mounted plugins on a raw router. This boots the real extension
-// with every route-serving plugin and checks what it actually registered:
-// every write route carries the deny-by-default interceptor, nothing skips
-// it, and the agent-safe marker sits on exactly the allowlist.
-func TestExtension_EveryWriteRouteCarriesTheDelegatedWriteGuard(t *testing.T) {
+// newFullExtension boots the real extension with every route-serving plugin.
+func newFullExtension(t *testing.T, opts ...authsome.Option) (forge.App, *extension.Extension) {
+	t.Helper()
 	app := forge.New(forge.WithAppName("authsome-deny-by-default"), forge.WithAppLogger(forge.NewNoopLogger()))
 
 	chron, err := chronicle.New(chronicle.WithStore(chronstore.NewAdapter(chronmem.New())))
@@ -65,7 +62,7 @@ func TestExtension_EveryWriteRouteCarriesTheDelegatedWriteGuard(t *testing.T) {
 	wl.SetWaitlistStore(waitlist.NewMemoryStore())
 	ssf := sharedsignals.New()
 	ssf.SetStore(sharedsignals.NewMemoryStore())
-	ext := extension.New(extension.WithEngineOptions(
+	ext := extension.New(extension.WithEngineOptions(append([]authsome.Option{
 		authsome.WithStore(memory.New()),
 		authsome.WithPlugin(password.New()),
 		authsome.WithPlugin(social.New(social.Config{})),
@@ -83,11 +80,21 @@ func TestExtension_EveryWriteRouteCarriesTheDelegatedWriteGuard(t *testing.T) {
 		authsome.WithPlugin(agentauth.New(agentauth.WithStore(agentauth.NewMemoryStore()))),
 		authsome.WithPlugin(wl),
 		authsome.WithPlugin(ssf),
-	))
+	}, opts...)...))
 	require.NoError(t, ext.Register(app))
 	ctx := context.Background()
 	require.NoError(t, ext.Start(ctx))
 	t.Cleanup(func() { _ = ext.Stop(ctx) })
+	return app, ext
+}
+
+// The table test in api builds its own wiring, so it would stay green if the
+// extension mounted plugins on a raw router. This boots the real extension
+// with every route-serving plugin and checks what it actually registered:
+// every write route carries the deny-by-default interceptor, nothing skips
+// it, and the agent-safe marker sits on exactly the allowlist.
+func TestExtension_EveryWriteRouteCarriesTheDelegatedWriteGuard(t *testing.T) {
+	app, _ := newFullExtension(t)
 
 	writes := 0
 	seenSafe := map[string]bool{}
