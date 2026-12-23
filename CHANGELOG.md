@@ -3,7 +3,7 @@
 Release notes for the Go module. The GitHub release also lists every commit
 since the last tag; this file says what changes for you when you upgrade.
 
-## Unreleased
+## v1.13.1
 
 No migrations.
 
@@ -70,10 +70,7 @@ What to change when you upgrade:
 
 ## v1.13.0
 
-This release adds one migration: email rows gain a `canonical_email` column
-(postgres and SQLite TEXT NOT NULL DEFAULT ''; mongo refreshes the
-collection validator) with a non-unique `(app_id, canonical_email)` index.
-Existing rows are backfilled during the migration.
+No migrations.
 
 ### Dependencies
 
@@ -91,27 +88,6 @@ Existing rows are backfilled during the migration.
   the API key plugin or the dashboard. They are stored under the app's ID, so
   keysmith's own API and engine no longer find them by ID from a user's
   session.
-
-### Sign-up
-
-- One inbox, one account. Sign-up refuses an address that is an alias of
-  an inbox that already has an account: a `+tag` (`you+1@example.com` when
-  `you@example.com` exists, or the other way round), and for Gmail the
-  ignored dots and the `googlemail.com` spelling. Dots on other domains are
-  real characters and are left alone. The refusal is
-  `account.ErrEmailAliasTaken`, which wraps `account.ErrEmailTaken`, so it
-  gets the same enumeration-safe response as a taken address.
-- The new setting `auth.block_email_aliases` (default on, global or per
-  app) turns the check off for products where a `+alias` is a legitimate
-  second account.
-- Mail still goes to the address exactly as typed. `user.CanonicalEmail`
-  is used only to detect duplicates.
-- A custom store keeps compiling: the lookup is the optional
-  `user.CanonicalEmailLookup` interface, and a store without it skips the
-  check. All four built-in stores implement it.
-- Social and SSO first sign-ins are not checked. They have no password
-  account to duplicate, and the identity provider has already proven the
-  inbox.
 
 ### Security
 
@@ -186,6 +162,34 @@ What to change when you upgrade:
   `session.AppLister` and `device.AppLister` interfaces, which all four
   built-in stores implement. Without them authsome filters the 10,000 most
   recent rows.
+
+## v1.12.5
+
+This release adds one migration: email rows gain a `canonical_email` column
+(postgres and SQLite TEXT NOT NULL DEFAULT ''; mongo refreshes the
+collection validator) with a non-unique `(app_id, canonical_email)` index.
+Existing rows are backfilled during the migration.
+
+### Sign-up
+
+- One inbox, one account. Sign-up refuses an address that is an alias of
+  an inbox that already has an account: a `+tag` (`you+1@example.com` when
+  `you@example.com` exists, or the other way round), and for Gmail the
+  ignored dots and the `googlemail.com` spelling. Dots on other domains are
+  real characters and are left alone. The refusal is
+  `account.ErrEmailAliasTaken`, which wraps `account.ErrEmailTaken`, so it
+  gets the same enumeration-safe response as a taken address.
+- The new setting `auth.block_email_aliases` (default on, global or per
+  app) turns the check off for products where a `+alias` is a legitimate
+  second account.
+- Mail still goes to the address exactly as typed. `user.CanonicalEmail`
+  is used only to detect duplicates.
+- A custom store keeps compiling: the lookup is the optional
+  `user.CanonicalEmailLookup` interface, and a store without it skips the
+  check. All four built-in stores implement it.
+- Social and SSO first sign-ins are not checked. They have no password
+  account to duplicate, and the identity provider has already proven the
+  inbox.
 
 ## v1.12.2 (unreleased)
 
