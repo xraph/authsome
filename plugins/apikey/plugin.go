@@ -328,6 +328,27 @@ func (p *Plugin) assertOwnerInCallerApp(ctx forge.Context, ownerID id.UserID) er
 	return nil
 }
 
+// assertMayActAs refuses to mint a key for a user who holds more than the
+// caller. manage/apikey says the caller may handle other users' keys; it does
+// not say they may become a user whose roles they could not grant themselves.
+// An engine that cannot compare the two is refused as well.
+func (p *Plugin) assertMayActAs(ctx forge.Context, caller, ownerID id.UserID) error {
+	refused := forge.Forbidden("cannot create an API key for a user who holds more than you do")
+	appID, ok := plugin.CallerAppID(ctx)
+	checker, can := p.engine.(plugin.ActAsChecker)
+	if !ok || !can {
+		return refused
+	}
+	allowed, err := checker.MayActAs(ctx.Context(), appID, caller, ownerID)
+	if err != nil {
+		return middleware.InternalError(ctx, fmt.Errorf("failed to compare the caller with the key owner: %w", err))
+	}
+	if !allowed {
+		return refused
+	}
+	return nil
+}
+
 // authorizeSubject resolves whose keys a request may act on. An empty subject
 // means "my own". Naming another user requires manage/apikey — otherwise any
 // authenticated user could mint a key that authenticates as somebody else.
@@ -360,7 +381,8 @@ func (p *Plugin) authorizeSubject(ctx forge.Context, subject string) (id.UserID,
 type CreateKeyRequest struct {
 	AppID string `json:"app_id"`
 	// UserID names the key's owner. Optional — defaults to the authenticated
-	// caller. Naming another user requires the manage/apikey permission.
+	// caller. Naming another user requires the manage/apikey permission, and
+	// the user may hold nothing the caller does not.
 	UserID string   `json:"user_id,omitempty"`
 	Name   string   `json:"name"`
 	Scopes []string `json:"scopes,omitempty"`
@@ -424,7 +446,7 @@ func (p *Plugin) handleCreate(ctx forge.Context, req *CreateKeyRequest) (*Create
 	}
 
 	// user_id is optional and defaults to the caller. Minting a key for
-	// another user requires manage/apikey.
+	// another user requires manage/apikey and at least that user's authority.
 	userID, err := p.authorizeSubject(ctx, req.UserID)
 	if err != nil {
 		return nil, err
@@ -432,6 +454,9 @@ func (p *Plugin) handleCreate(ctx forge.Context, req *CreateKeyRequest) (*Create
 	if caller, _ := middleware.UserIDFrom(ctx.Context()); userID != caller {
 		if scopeErr := p.assertOwnerInCallerApp(ctx, userID); scopeErr != nil {
 			return nil, scopeErr
+		}
+		if ceilingErr := p.assertMayActAs(ctx, caller, userID); ceilingErr != nil {
+			return nil, ceilingErr
 		}
 	}
 

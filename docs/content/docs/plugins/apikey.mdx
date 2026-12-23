@@ -59,7 +59,9 @@ All key-management routes require an authenticated session.
 different `user_id` mints a key that authenticates as that user, so it requires
 the `manage`/`apikey` permission and returns `403` otherwise. The user must
 belong to your app: a user of another app gets the same `404` as one that does
-not exist.
+not exist. They must also hold no role or permission that you lack, or the
+answer is `403`. An admin can mint for users and other admins, and it takes an
+owner to mint for an owner.
 
 **Response:**
 
