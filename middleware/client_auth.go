@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 
@@ -10,7 +11,9 @@ import (
 	"github.com/xraph/forge"
 
 	"github.com/xraph/authsome/id"
+	"github.com/xraph/authsome/principal"
 	authclient "github.com/xraph/authsome/sdk/go"
+	"github.com/xraph/authsome/session"
 	"github.com/xraph/authsome/user"
 )
 
@@ -69,6 +72,9 @@ type introspectCacheEntry struct {
 // This middleware sets the same context keys as the engine-based AuthMiddleware
 // (WithUser, WithUserID, WithAppID, WithOrgID, WithSessionID, WithAuthMethod)
 // so downstream code works identically regardless of which middleware is used.
+//
+// A token issued to an OAuth2 client is held back here too: a route sees no
+// caller until RequireScope admits the token's scopes.
 //
 // bind is optional and at most one is read. It carries the DPoP validator this
 // service enforces RFC 9449 with. Enforcement is a property of the token, not
@@ -177,6 +183,7 @@ func ClientAuthMiddleware(client *authclient.Client, logger log.Logger, bind ...
 			}
 
 			// Set context from introspect response
+			base := goCtx
 			goCtx = setContextFromIntrospect(goCtx, resp)
 			goCtx = WithAuthMethod(goCtx, "session")
 			goCtx = withClientSessionHint(goCtx, clientSessionHint{
@@ -184,10 +191,53 @@ func ClientAuthMiddleware(client *authclient.Client, logger log.Logger, bind ...
 				expiresAt:  parseIntrospectExpiry(resp.ExpiresAt),
 				fromCookie: scheme == schemeCookie,
 			})
+
+			// The token names its user, but it was issued to an OAuth2
+			// client for a set of scopes. Park it, as engine mode does.
+			if issuedToOAuthClient(resp) {
+				sess := oauthSessionFromIntrospect(goCtx, resp)
+				// Introspection doesn't say which machine a token belongs
+				// to. A session naming none must not pass for a caller.
+				if sess.IsHumanPrincipal() {
+					goCtx = WithSession(goCtx, sess)
+				}
+				goCtx = WithPendingOAuthSession(base, &PendingOAuthSession{Session: sess, installed: goCtx})
+			}
 			ctx.WithContext(goCtx)
 			return next(ctx)
 		}
 	}
+}
+
+// issuedToOAuthClient reports whether an introspected token belongs to an
+// OAuth2 client rather than to its user's own sign-in.
+//
+// An identity server older than v1.13.1 sends no client_id, only the token's
+// scopes, and a user's own sign-in has none. A delegated token has scopes and
+// no client_id on every version: engine mode installs it and leaves it to the
+// delegated-session guard, so this does too.
+func issuedToOAuthClient(resp *authclient.IntrospectResponse) bool {
+	return resp.ClientID != "" || (resp.Scope != "" && !resp.Delegated)
+}
+
+// oauthSessionFromIntrospect builds the part of the session that RequireScope
+// and a handler checking scopes read. There is no session row in client mode.
+// installed is the context setContextFromIntrospect built from resp.
+func oauthSessionFromIntrospect(installed context.Context, resp *authclient.IntrospectResponse) *session.Session {
+	sess := &session.Session{
+		ClientID:      resp.ClientID,
+		Scopes:        strings.Fields(resp.Scope),
+		Audience:      resp.Aud,
+		PrincipalKind: principal.Kind(resp.PrincipalKind),
+		DPoPJKT:       introspectJKT(resp),
+		ExpiresAt:     parseIntrospectExpiry(resp.ExpiresAt),
+	}
+	sess.ID, _ = SessionIDFrom(installed)
+	sess.AppID, _ = AppIDFrom(installed)
+	sess.OrgID, _ = OrgIDFrom(installed)
+	sess.EnvID, _ = EnvIDFrom(installed)
+	sess.UserID, _ = UserIDFrom(installed)
+	return sess
 }
 
 // parseIntrospectExpiry reads the expiry an introspection response reports.

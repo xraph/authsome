@@ -86,6 +86,9 @@ func (p *SessionProvider) Type() auth.SecuritySchemeType { return auth.SecurityT
 // Authenticate validates the request and returns the authenticated user.
 // It checks the Authorization header first, then falls back to the
 // session cookie (resolved from dynamic settings per app).
+//
+// A token issued to an OAuth2 client authenticates only on a route where
+// middleware.RequireScope ran first and admitted it.
 func (p *SessionProvider) Authenticate(ctx context.Context, r *http.Request) (*auth.AuthContext, error) {
 	// 1. Extract the credential from the Authorization header (Bearer or
 	// DPoP), falling back to the session cookie for browser login. The
@@ -124,7 +127,19 @@ func (p *SessionProvider) Authenticate(ctx context.Context, r *http.Request) (*a
 		return nil, auth.ErrInvalidCredentials
 	}
 
-	// 4. A caller that is not a person has no user row to resolve. Answer with
+	// 4. An OAuth2 client's token names its user and carries the user's
+	// roles, but it was issued for the scopes the user agreed to. The auth
+	// middleware keeps it off the request until RequireScope admits it. This
+	// provider resolves the token itself, so it has to ask.
+	if !authmw.OAuthSessionAdmitted(ctx, sess) {
+		p.logger.Warn("session auth: refusing an OAuth2 client's token, no RequireScope admitted it",
+			log.String("session_id", sess.ID.String()),
+			log.String("client_id", sess.ClientID),
+		)
+		return nil, auth.ErrInvalidCredentials
+	}
+
+	// 5. A caller that is not a person has no user row to resolve. Answer with
 	//    the principal itself.
 	//
 	//    Without this branch resolveUser("") fails below and every route behind
@@ -149,7 +164,7 @@ func (p *SessionProvider) Authenticate(ctx context.Context, r *http.Request) (*a
 		}, nil
 	}
 
-	// 5. Resolve user from session
+	// 6. Resolve user from session
 	u, err := p.resolveUser(ctx, sess.UserID.String())
 	if err != nil {
 		p.logger.Debug("session auth: failed to resolve user",

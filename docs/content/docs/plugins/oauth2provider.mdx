@@ -127,6 +127,8 @@ A client marked `first_party` on the admin API skips the page, since the user al
 A session the provider mints carries the `client_id` it was issued to, and that binding is enforced everywhere the token can be used:
 
 - The auth middleware never installs such a session on a request by itself. A route admits it with `middleware.RequireScope(scopes...)`, which checks the token holds every named scope and answers `403 insufficient_scope` otherwise; a route nobody tagged sees no session at all. Userinfo (`openid`), introspection and revocation are tagged by default; tag your own resource routes the same way.
+- The same goes for a service in [client mode](/docs/guides/forge-extension#client-mode) and for the `session` provider in forge's auth registry. Put `RequireScope` ahead of whatever authenticates the route, since a guard that runs first refuses the token. When a group and a route each name scopes, the token needs all of them.
+- Code that resolves a token itself has to check. `middleware.OAuthSessionAdmitted(ctx, sess)` reports whether the session may act on this request.
 - The dashboard refuses such a token whatever its scopes, in engine mode and in client mode. Running the dashboard takes the user's own sign-in.
 - Refresh goes through the token endpoint's `grant_type=refresh_token` with client authentication. The refresh token must belong to that client, a DPoP-bound token must present a proof before anything rotates, a spent refresh token that is presented again revokes the whole family, and the session refresh route `/v1/refresh` refuses OAuth2 refresh tokens outright.
 - Revocation by an authenticated client only touches tokens issued to that client; anything else is answered as revoked without effect.

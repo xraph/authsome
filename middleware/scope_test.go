@@ -71,3 +71,41 @@ func TestRequireScope_OrdinarySessionsAreUntouched(t *testing.T) {
 	assert.Equal(t, http.StatusOK, get(router, "/untagged").Code, "a login session is installed as before")
 	assert.Equal(t, http.StatusOK, get(router, "/admin").Code, "RequireScope does not gate login sessions; the route's own rules do")
 }
+
+// A group and a route in it can each name scopes. The first RequireScope
+// admits the session, and the second still has to check its own.
+func TestRequireScope_EveryOneOnTheRouteIsChecked(t *testing.T) {
+	sess := &session.Session{ID: id.NewSessionID(), AppID: id.NewAppID(), UserID: id.NewUserID(), Token: "tok", ClientID: "acme", Scopes: []string{"read"}}
+	router := oauthMiddlewareFixture(t, sess)
+	whoami := func(ctx forge.Context) error { return ctx.NoContent(http.StatusOK) }
+	g := router.Group("/g", forge.WithGroupMiddleware(middleware.RequireScope("read")))
+	require.NoError(t, g.GET("/read", whoami, forge.WithMiddleware(middleware.RequireScope("read"))))
+	require.NoError(t, g.GET("/admin", whoami, forge.WithMiddleware(middleware.RequireScope("admin"))))
+
+	assert.Equal(t, http.StatusOK, get(router, "/g/read").Code)
+	admin := get(router, "/g/admin")
+	assert.Equal(t, http.StatusForbidden, admin.Code, "the group admitted the token, and the route's own scope is missing")
+	assert.Contains(t, admin.Header().Get("WWW-Authenticate"), "insufficient_scope")
+}
+
+func TestOAuthSessionAdmitted(t *testing.T) {
+	sess := &session.Session{ID: id.NewSessionID(), AppID: id.NewAppID(), UserID: id.NewUserID(), Token: "tok", ClientID: "acme", Scopes: []string{"read"}}
+	router := oauthMiddlewareFixture(t, sess)
+	ask := func(asked *session.Session, want bool) forge.Handler {
+		return func(ctx forge.Context) error {
+			assert.Equal(t, want, middleware.OAuthSessionAdmitted(ctx.Context(), asked), "%s", ctx.Request().URL.Path)
+			return ctx.NoContent(http.StatusOK)
+		}
+	}
+	read := forge.WithMiddleware(middleware.RequireScope("read"))
+	other := &session.Session{ID: id.NewSessionID(), ClientID: "acme"}
+	require.NoError(t, router.GET("/parked", ask(sess, false)))
+	require.NoError(t, router.GET("/admitted", ask(sess, true), read))
+	require.NoError(t, router.GET("/another-session", ask(other, false), read))
+	require.NoError(t, router.GET("/no-id", ask(&session.Session{ClientID: "acme"}, false), read))
+	require.NoError(t, router.GET("/own", ask(&session.Session{ID: id.NewSessionID()}, true)))
+	require.NoError(t, router.GET("/none", ask(nil, false)))
+	for _, path := range []string{"/parked", "/admitted", "/another-session", "/no-id", "/own", "/none"} {
+		assert.Equal(t, http.StatusOK, get(router, path).Code)
+	}
+}

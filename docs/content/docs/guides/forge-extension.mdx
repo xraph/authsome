@@ -246,6 +246,8 @@ authExt := authsome.New(
 
 In client mode the extension validates incoming tokens against the remote deployment instead of building a local engine.
 
+A token issued to an OAuth client reads as signed out until a route admits it with `middleware.RequireScope`, the same as when Authsome runs in your app. This relies on the remote deployment naming the client, which it does from v1.13.1.
+
 ## Dashboard integration
 
 When the Forge dashboard extension is present, Authsome registers as its authentication provider and contributes its pages through the dashboard contract.

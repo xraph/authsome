@@ -13,6 +13,7 @@ import (
 	chronstore "github.com/xraph/chronicle/store"
 	chronmem "github.com/xraph/chronicle/store/memory"
 	"github.com/xraph/forge"
+	forgeauth "github.com/xraph/forge/extensions/auth"
 	"github.com/xraph/vessel"
 	"github.com/xraph/warden"
 	wardenmem "github.com/xraph/warden/store/memory"
@@ -49,7 +50,22 @@ var extensionAgentSafe = map[string]bool{
 // newFullExtension boots the real extension with every route-serving plugin.
 func newFullExtension(t *testing.T, opts ...authsome.Option) (forge.App, *extension.Extension) {
 	t.Helper()
+	return bootFullExtension(t, forge.New(forge.WithAppName("authsome-deny-by-default"), forge.WithAppLogger(forge.NewNoopLogger())), opts...)
+}
+
+// newFullExtensionWithAuthRegistry is newFullExtension in an app that also
+// runs forge's auth extension. Authsome then registers its session provider
+// there, and plugin.SessionGuard and the guards built on it authenticate
+// through that provider instead of standing aside.
+func newFullExtensionWithAuthRegistry(t *testing.T, opts ...authsome.Option) (forge.App, *extension.Extension) {
+	t.Helper()
 	app := forge.New(forge.WithAppName("authsome-deny-by-default"), forge.WithAppLogger(forge.NewNoopLogger()))
+	require.NoError(t, forgeauth.NewExtension().Register(app))
+	return bootFullExtension(t, app, opts...)
+}
+
+func bootFullExtension(t *testing.T, app forge.App, opts ...authsome.Option) (forge.App, *extension.Extension) {
+	t.Helper()
 
 	chron, err := chronicle.New(chronicle.WithStore(chronstore.NewAdapter(chronmem.New())))
 	require.NoError(t, err)

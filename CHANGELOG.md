@@ -3,6 +3,39 @@
 Release notes for the Go module. The GitHub release also lists every commit
 since the last tag; this file says what changes for you when you upgrade.
 
+## Unreleased
+
+No migrations.
+
+### Security
+
+- A token issued to an OAuth client no longer gets past the guards on your own
+  routes. Such a token carries its user's ID, and two kinds of route honoured
+  it as the user, roles included, even when it held `openid` alone:
+  - Every signed-in route of a service in client mode. `RequireScope` did
+    nothing there either.
+  - Routes behind the `session` or `session-cookie` provider in forge's auth
+    registry, `plugin.SessionGuard` included.
+
+  Both now refuse the token until `middleware.RequireScope` admits it, as the
+  auth middleware already did when authsome runs inside your app.
+- `RequireScope` on a group and again on a route now checks both. The first
+  one admitted the token and the second passed it without looking.
+- If your code resolves a token itself, for example with
+  `Engine.ResolveSessionByToken`, ask `middleware.OAuthSessionAdmitted` before
+  you act on the session, or refuse any session with a `ClientID`.
+
+What to change when you upgrade:
+
+- If an OAuth client calls your routes in client mode, or through the
+  `session` provider, add `middleware.RequireScope` with the scopes the route
+  takes. Put it before the guard: a route that authenticates first has already
+  refused the token. Without it those calls now get 401.
+- In client mode, upgrade the identity server to v1.13.1 or later as well. An
+  older one doesn't say which client a token belongs to, so a token with no
+  scopes still reads as the user's own.
+- Your users' own sign-ins and API keys are unchanged.
+
 ## v1.13.1
 
 No migrations.

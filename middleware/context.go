@@ -68,6 +68,7 @@ const (
 	ctxKeyAuthMethod
 	ctxKeyApp
 	ctxKeyPendingOAuth
+	ctxKeyAdmittedOAuth
 	ctxKeyCredentialScheme
 )
 
