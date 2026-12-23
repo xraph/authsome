@@ -197,6 +197,14 @@ type PermissionChecker interface {
 	HasPermission(ctx context.Context, userID id.UserID, action, resource string) (bool, error)
 }
 
+// ActAsChecker is optionally implemented by engines that can compare what two
+// users hold. A plugin that issues a credential signing in as another user
+// asks it first, and refuses when the engine does not implement it.
+// *authsome.Engine already satisfies it.
+type ActAsChecker interface {
+	MayActAs(ctx context.Context, appID id.AppID, callerID, targetID id.UserID) (bool, error)
+}
+
 // LedgerEngineProvider is optionally implemented by engines with a
 // first-class billing/ledger engine.
 type LedgerEngineProvider interface {

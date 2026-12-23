@@ -223,7 +223,9 @@ func scopedKey(ctx context.Context, deps Deps, rawID string, p contract.Principa
 // assertKeyOwner checks that a new key may be bound to uid. The key signs its
 // requests in as that user, so they must be a user of the app the principal
 // acts in, or the principal themselves: a platform operator who switched to a
-// tenant app has no user record there.
+// tenant app has no user record there. They must not hold more than the
+// principal either, or the key would be a way around the ceilings on granting
+// a role.
 func assertKeyOwner(ctx context.Context, deps Deps, uid id.UserID, p contract.Principal) error {
 	if p.User != nil && p.User.Subject == uid.String() {
 		return nil
@@ -234,6 +236,21 @@ func assertKeyOwner(ctx context.Context, deps Deps, uid id.UserID, p contract.Pr
 	}
 	if err != nil || u == nil || u.AppID != authcontract.AppIDFromPrincipal(p, deps.Engine) {
 		return &contract.Error{Code: contract.CodeNotFound, Message: "user not found in this app"}
+	}
+
+	if p.User == nil {
+		return &contract.Error{Code: contract.CodeUnauthenticated, Message: "creating an API key requires an authenticated user"}
+	}
+	caller, err := id.ParseUserID(p.User.Subject)
+	if err != nil {
+		return &contract.Error{Code: contract.CodeUnauthenticated, Message: "principal subject is not a valid user id"}
+	}
+	allowed, err := deps.Engine.MayActAs(ctx, u.AppID, caller, uid)
+	if err != nil {
+		return mapErr(err)
+	}
+	if !allowed {
+		return &contract.Error{Code: contract.CodePermissionDenied, Message: "You cannot create an API key for a user who holds more than you do"}
 	}
 	return nil
 }

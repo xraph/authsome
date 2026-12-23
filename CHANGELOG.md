@@ -5,6 +5,26 @@ since the last tag; this file says what changes for you when you upgrade.
 
 ## Unreleased
 
+No migrations.
+
+### Security
+
+- An API key can no longer be minted for a user who holds more than you do.
+  Anyone with `manage`/`apikey`, which includes every app admin, could mint a
+  key for the app's owner, or for a platform owner on the platform app, and
+  the key signs in as that user. `POST /v1/keys` now returns 403 and
+  `apikeys.create` in the dashboard answers `PERMISSION_DENIED` unless you
+  hold every permission the user's roles confer and, for an owner or admin, a
+  role that ranks at least as high. These are the ceilings on granting a role,
+  so an owner is refused too if the user has a custom permission the owner
+  lacks. Minting for yourself is unchanged. Keys minted before the upgrade
+  keep working, so review keys bound to owners and revoke any you do not
+  recognise.
+- A plugin that issues credentials for another user can ask the same question
+  through `Engine.MayActAs` (`plugin.ActAsChecker`).
+
+## v1.13.0
+
 This release adds one migration: email rows gain a `canonical_email` column
 (postgres and SQLite TEXT NOT NULL DEFAULT ''; mongo refreshes the
 collection validator) with a non-unique `(app_id, canonical_email)` index.
