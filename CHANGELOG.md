@@ -20,8 +20,33 @@ No migrations.
   lacks. Minting for yourself is unchanged. Keys minted before the upgrade
   keep working, so review keys bound to owners and revoke any you do not
   recognise.
+- You can no longer impersonate a user who holds more than you do. An
+  impersonation session evaluates as the target alone, and anyone with
+  `manage`/`user`, which includes every app admin, could start one as the
+  app's owner, or as a platform owner on the platform app, and give
+  themselves that role. `POST /v1/admin/impersonate/:userId` now returns 403
+  under the same rule as API keys. An admin can still impersonate users and
+  other admins, and an owner can still impersonate admins and other owners.
+- Refreshing an impersonation session applies the rule again. If the target
+  holds more than the admin by then, the refresh fails and the session ends.
 - A plugin that issues credentials for another user can ask the same question
   through `Engine.MayActAs` (`plugin.ActAsChecker`).
+
+What to change when you upgrade:
+
+- Upgrade promptly, then review who holds `owner`, `platform-owner` and
+  `platform-admin`. The audit trail records each impersonation as
+  `admin.impersonate`, with the admin as the actor and the target's ID in
+  `target_user_id`.
+- An impersonation session started before the upgrade works until its access
+  token expires. To end one sooner, revoke the sessions of your owners and
+  platform owners.
+- A support role with `manage`/`user` can still impersonate ordinary users,
+  but no longer admins or owners. Have an admin or an owner do that.
+- If you call `Engine.Impersonate` from your own code, handle
+  `authsome.ErrImpersonationCeiling`. The `adminID` you pass is now compared
+  with the target, so it has to be a real user who holds the roles. A
+  placeholder ID can only impersonate users with no roles.
 
 ## v1.13.0
 

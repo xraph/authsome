@@ -754,8 +754,8 @@ func TestSignIn_NoLockout_WhenTrackerNil(t *testing.T) {
 // setupImpersonationFixture seeds an admin and a target user in the same app,
 // so a test can call Engine.Impersonate(admin.ID, target.ID) directly. Users
 // are written straight through the store, the same way setupExchangeFixture
-// (engine_token_exchange_test.go) seeds its subject, since Impersonate does
-// not itself check that the caller holds an admin role.
+// (engine_token_exchange_test.go) seeds its subject. Neither holds a role, so
+// the ceiling in Impersonate has nothing to compare.
 func setupImpersonationFixture(t *testing.T) (eng *authsome.Engine, appID id.AppID, admin, target *user.User) {
 	t.Helper()
 	eng, s := newTestEngine(t)

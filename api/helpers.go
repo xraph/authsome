@@ -86,6 +86,9 @@ func mapErrorCtx(ctx forge.Context, err error) error {
 	if errors.Is(err, rbac.ErrSystemRoleImmutable) {
 		return forge.Forbidden("system roles cannot be changed")
 	}
+	if errors.Is(err, authsome.ErrImpersonationCeiling) {
+		return forge.Forbidden("cannot impersonate a user who holds more than you do")
+	}
 	if errors.Is(err, authsome.ErrWebhooksUnavailable) {
 		// A webhook that cannot deliver is not registered at all.
 		return forge.NewHTTPError(http.StatusNotImplemented, "webhooks are unavailable: no relay can manage delivery endpoints")

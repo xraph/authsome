@@ -31,9 +31,12 @@ func (s *Session) ImpersonatedBy() id.UserID
 
 ```go
 // Admin creates a session as another user
-sess, err := engine.Impersonate(ctx, adminUserID, targetUserID, appID)
+_, sess, err := engine.Impersonate(ctx, adminUserID, targetUserID)
+if errors.Is(err, authsome.ErrImpersonationCeiling) {
+    // The target holds a role or permission the admin does not.
+}
 if err != nil {
-    // Not authorized, user not found, etc.
+    // User not found, an impersonation already active, etc.
 }
 // sess.Token             → session token acting as the target user
 // sess.ImpersonatedBy()  → adminUserID
@@ -78,30 +81,46 @@ Impersonation sessions typically have a shorter TTL than regular sessions to lim
 
 ## Authorization requirements
 
-Impersonation requires specific RBAC permissions. By default, only users with the `admin` role can impersonate other users. The engine checks:
+`POST /v1/admin/impersonate/:userId` needs the `manage` permission on `user`, which the built-in `admin`, `owner`, `platform-admin` and `platform-owner` roles carry. On top of that:
 
-1. The requesting user has the `impersonate` permission on the `users` resource
-2. The target user exists and belongs to the same application
-3. The target user is not banned (impersonating a banned user is not allowed)
-4. The admin is not attempting to impersonate another admin (unless explicitly allowed)
+1. The target user must belong to your app. A user of another app gets the same `404` as one that does not exist.
+2. The target must hold no role or permission that you lack, or the answer is `403`.
+3. You cannot impersonate yourself, and an agent or delegated session cannot impersonate anyone.
+
+The second rule exists because the session evaluates as the target alone. It is the same ceiling as the one on granting a role:
+
+| You are | You can impersonate |
+|---------|---------------------|
+| A support role with `manage`/`user` | Ordinary users, and others with the same role |
+| `admin` | Ordinary users and other admins |
+| `owner` | Users, admins and other owners |
+| `platform-admin` | Users, admins and other platform admins of the platform app |
+| `platform-owner` | Users, admins, owners, platform admins and other platform owners |
+
+Custom roles are compared by the permissions they confer, inherited ones included. If a user has a custom permission that you lack, you cannot impersonate them, even as an owner. Roles the target holds on the platform app count too, whatever app they sign in to.
+
+`Engine.Impersonate` applies the second rule itself and returns `authsome.ErrImpersonationCeiling`. It does not check `manage`/`user` or compare apps, so a handler of your own has to do both before calling it. To ask the question without starting a session, call `Engine.MayActAs`.
+
+Refreshing an impersonation session applies the second rule again. If the target has gained a role you lack since the session started, the refresh fails and the session ends.
 
 ### RBAC configuration
+
+To let a support team impersonate ordinary users without making them admins, give them a role with `manage` on `user`. That permission also opens the other user management routes, such as banning and deleting.
 
 ```go
 import "github.com/xraph/authsome/rbac"
 
-// Create an admin role with impersonation permission
 role := &rbac.Role{
     AppID: appID.String(),
-    Name:  "Admin",
-    Slug:  "admin",
+    Name:  "Support",
+    Slug:  "support",
 }
 engine.CreateRole(ctx, role)
 
 perm := &rbac.Permission{
     RoleID:   role.ID,
-    Action:   "impersonate",
-    Resource: "users",
+    Action:   "manage",
+    Resource: "user",
 }
 engine.AddPermission(ctx, appID, perm)
 ```
@@ -151,7 +170,7 @@ for _, s := range sessions {
 ## Security considerations
 
 - **Short TTL**: Impersonation sessions should use a shorter token TTL than regular sessions. Configure this via per-app session configuration or a dedicated impersonation TTL.
-- **No cascading impersonation**: An impersonation session cannot be used to impersonate another user. The engine rejects impersonation requests from sessions that are themselves impersonated.
+- **Chained impersonation**: While impersonating another admin, you can start a further impersonation as them. The ceiling applies at each step, so a chain never reaches a user who holds more than you, but the second session records the impersonated admin as its actor. Follow the sessions back to find who started the chain.
 - **Notification**: Consider notifying users when their account is being impersonated. Use the webhook system to trigger notifications on `impersonation.started` events.
 - **Scope limitations**: Impersonation sessions can be restricted from performing sensitive operations (password changes, MFA enrollment changes, account deletion) depending on your configuration.
 - **Logging**: All actions performed during impersonation are tagged with the admin's identity in the audit log, providing a clear chain of responsibility.
