@@ -1097,6 +1097,7 @@ type IntrospectResponse struct {
 	Active        bool                    `json:"active"`
 	AppID         string                  `json:"app_id,omitempty"`
 	Aud           []string                `json:"aud,omitempty"`
+	ClientID      string                  `json:"client_id,omitempty"`
 	Cnf           *IntrospectConfirmation `json:"cnf,omitempty"`
 	Delegated     bool                    `json:"delegated,omitempty"`
 	EnvID         string                  `json:"env_id,omitempty"`
