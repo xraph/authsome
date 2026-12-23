@@ -48,6 +48,29 @@ Existing rows are backfilled during the migration.
   account to duplicate, and the identity provider has already proven the
   inbox.
 
+### Security
+
+- API keys stay inside their app. The dashboard's key detail and revoke
+  (`apikeys.detail`, `apikeys.revoke`) loaded a key by ID without comparing
+  its app with the one in use, so a dashboard user in one app could read or
+  revoke another app's key by its ID. Both now answer `NOT_FOUND`, as they
+  do for a key that does not exist. A missing key used to answer `INTERNAL`.
+- `manage`/`apikey` on the REST routes covers the caller's own app only.
+  A key admin could revoke another app's key with
+  `DELETE /v1/keys/:keyId`, list another app's keys with
+  `GET /v1/keys?app_id=`, and mint a key for another app's user with
+  `POST /v1/keys`, which signs in as that user. Revoking now returns the
+  same 404 as a missing key, listing returns 403, and minting returns the
+  same 404 as an unknown user.
+- `apikeys.create` in the dashboard no longer binds a key to another app's
+  user. The user must belong to the active app, or be the operator.
+- Platform admins are held to the same rule on the REST routes, as on the
+  other admin routes. To manage a tenant's keys, switch the dashboard to
+  that app. Anyone can still list and revoke their own keys.
+- Both the built-in stores and the Keysmith-backed one were affected. The
+  checks sit in front of the store, so upgrading Keysmith alone does not
+  fix this.
+
 ## v1.12.2 (unreleased)
 
 No migrations.

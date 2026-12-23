@@ -274,6 +274,9 @@ func (p *Plugin) RegisterRoutes(router forge.Router) error {
 // ──────────────────────────────────────────────────
 
 // callerIsKeyAdmin reports whether the caller may act on other users' keys.
+// The permission is evaluated in the caller's own app, so a true answer covers
+// that app only: every caller of this must also check that the key, app or
+// user it is about to act on belongs there.
 // Without an RBAC-capable engine there is no way to prove admin intent, so
 // every caller is confined to their own keys — the safe default.
 func (p *Plugin) callerIsKeyAdmin(ctx context.Context, caller id.UserID) bool {
@@ -291,9 +294,6 @@ func (p *Plugin) callerIsKeyAdmin(ctx context.Context, caller id.UserID) bool {
 	return ok
 }
 
-// authorizeSubject resolves whose keys a request may act on. An empty subject
-// means "my own". Naming another user requires manage/apikey — otherwise any
-// authenticated user could mint a key that authenticates as somebody else.
 // ownerAppID resolves the app a new key belongs to from the key owner's
 // identity: the authenticated user on the context when the owner is the
 // caller, the engine's user record otherwise, then the session's app. It
@@ -314,6 +314,23 @@ func (p *Plugin) ownerAppID(ctx forge.Context, ownerID id.UserID) id.AppID {
 	return id.AppID{}
 }
 
+// assertOwnerInCallerApp refuses to mint a key for a user outside the caller's
+// app. The key would sign in as that user, in that user's app. A user of
+// another app gets the same 404 as one that does not exist.
+func (p *Plugin) assertOwnerInCallerApp(ctx forge.Context, ownerID id.UserID) error {
+	u, err := p.engine.GetUser(ctx.Context(), ownerID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return middleware.InternalError(ctx, fmt.Errorf("failed to resolve key owner: %w", err))
+	}
+	if err != nil || u == nil || plugin.AssertAppScope(ctx, u.AppID) != nil {
+		return forge.NotFound("user not found")
+	}
+	return nil
+}
+
+// authorizeSubject resolves whose keys a request may act on. An empty subject
+// means "my own". Naming another user requires manage/apikey — otherwise any
+// authenticated user could mint a key that authenticates as somebody else.
 func (p *Plugin) authorizeSubject(ctx forge.Context, subject string) (id.UserID, error) {
 	caller, ok := middleware.UserIDFrom(ctx.Context())
 	if !ok || caller.IsNil() {
@@ -411,6 +428,11 @@ func (p *Plugin) handleCreate(ctx forge.Context, req *CreateKeyRequest) (*Create
 	userID, err := p.authorizeSubject(ctx, req.UserID)
 	if err != nil {
 		return nil, err
+	}
+	if caller, _ := middleware.UserIDFrom(ctx.Context()); userID != caller {
+		if scopeErr := p.assertOwnerInCallerApp(ctx, userID); scopeErr != nil {
+			return nil, scopeErr
+		}
 	}
 
 	// The key is stamped with the owner's app, never a body-supplied one:
@@ -517,17 +539,29 @@ func (p *Plugin) handleList(ctx forge.Context, req *ListKeysRequest) (*ListKeysR
 
 	// An app-wide listing is admin-only. Everyone else — whether they asked
 	// for a specific user or omitted the filter — sees only their own keys.
+	userID := caller
+	appWide := req.UserID == "" && p.callerIsKeyAdmin(ctx.Context(), caller)
+	if !appWide {
+		if userID, err = p.authorizeSubject(ctx, req.UserID); err != nil {
+			return nil, err
+		}
+	}
+
+	// manage/apikey holds in the caller's own app, so anything past the
+	// caller's own keys is confined to it.
+	if appWide || userID != caller {
+		if _, err = plugin.ScopedAppID(ctx, req.AppID); err != nil {
+			return nil, err
+		}
+	}
+
 	var keys []*apikey.APIKey
-	if req.UserID == "" && p.callerIsKeyAdmin(ctx.Context(), caller) {
+	if appWide {
 		keys, err = p.store.ListAPIKeysByApp(ctx.Context(), appID)
 		if err != nil {
 			return nil, middleware.InternalError(ctx, fmt.Errorf("failed to list keys: %w", err))
 		}
 	} else {
-		userID, authErr := p.authorizeSubject(ctx, req.UserID)
-		if authErr != nil {
-			return nil, authErr
-		}
 		keys, err = p.store.ListAPIKeysByUser(ctx.Context(), appID, userID)
 		if err != nil {
 			return nil, middleware.InternalError(ctx, fmt.Errorf("failed to list keys: %w", err))
@@ -578,13 +612,14 @@ func (p *Plugin) handleRevoke(ctx forge.Context, req *RevokeKeyRequest) (*apityp
 		return nil, middleware.InternalError(ctx, fmt.Errorf("failed to get key: %w", err))
 	}
 
-	// Only the key's owner (or an apikey admin) may revoke it. Report a
-	// miss as 404 so key ids can't be probed for existence.
+	// Only the key's owner, or an apikey admin of the key's app, may revoke
+	// it. Report a miss as 404 so key ids can't be probed for existence.
 	caller, ok := middleware.UserIDFrom(ctx.Context())
 	if !ok || caller.IsNil() {
 		return nil, forge.Unauthorized("authentication required")
 	}
-	if key.UserID != caller && !p.callerIsKeyAdmin(ctx.Context(), caller) {
+	if key.UserID != caller &&
+		(plugin.AssertAppScope(ctx, key.AppID) != nil || !p.callerIsKeyAdmin(ctx.Context(), caller)) {
 		return nil, forge.NotFound("key not found")
 	}
 
