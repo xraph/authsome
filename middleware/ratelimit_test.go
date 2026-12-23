@@ -88,3 +88,31 @@ func TestRateLimit_NoopAllowsAll(t *testing.T) {
 		assert.Equal(t, http.StatusOK, rec.Code)
 	}
 }
+
+// Two routes, each with its own limiter middleware over one shared store:
+// the budgets are separate. One middleware mounted on a group is one
+// budget for every route in it.
+func TestRateLimit_EachMiddlewareIsItsOwnBudget(t *testing.T) {
+	limiter := ratelimit.NewMemoryLimiter()
+	cfg := middleware.RateLimitConfig{Limit: 1, Window: 10 * time.Second}
+
+	router := forge.NewRouter()
+	ok := func(ctx forge.Context) error { return ctx.NoContent(http.StatusOK) }
+	_ = router.GET("/a", ok, forge.WithMiddleware(middleware.RateLimit(limiter, cfg)))
+	_ = router.GET("/b", ok, forge.WithMiddleware(middleware.RateLimit(limiter, cfg)))
+	g := router.Group("/g", forge.WithGroupMiddleware(middleware.RateLimit(limiter, cfg)))
+	_ = g.GET("/one", ok)
+	_ = g.GET("/two", ok)
+
+	hit := func(path string) int {
+		req := httptest.NewRequestWithContext(context.Background(), "GET", path, nil)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	assert.Equal(t, http.StatusOK, hit("/a"))
+	assert.Equal(t, http.StatusOK, hit("/b"), "/b has its own budget")
+	assert.Equal(t, http.StatusTooManyRequests, hit("/a"), "/a's budget is spent")
+	assert.Equal(t, http.StatusOK, hit("/g/one"))
+	assert.Equal(t, http.StatusTooManyRequests, hit("/g/two"), "a group middleware is one budget for the group")
+}
