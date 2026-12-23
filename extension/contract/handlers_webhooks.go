@@ -68,11 +68,11 @@ type WebhookSecretResponse struct {
 }
 
 func webhooksListHandler(deps Deps) func(ctx context.Context, _ struct{}, _ contract.Principal) (WebhookListResponse, error) {
-	return func(ctx context.Context, _ struct{}, _ contract.Principal) (WebhookListResponse, error) {
+	return func(ctx context.Context, _ struct{}, p contract.Principal) (WebhookListResponse, error) {
 		if deps.Engine == nil {
 			return WebhookListResponse{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
 		}
-		list, err := deps.Engine.ListWebhooks(ctx, defaultAppID(deps.Engine))
+		list, err := deps.Engine.ListWebhooks(ctx, AppIDFromPrincipal(p, deps.Engine))
 		if err != nil {
 			return WebhookListResponse{}, mapEngineError(err)
 		}
@@ -85,7 +85,7 @@ func webhooksListHandler(deps Deps) func(ctx context.Context, _ struct{}, _ cont
 }
 
 func webhooksCreateHandler(deps Deps) func(ctx context.Context, in CreateWebhookInput, _ contract.Principal) (WebhookCreatedResponse, error) {
-	return func(ctx context.Context, in CreateWebhookInput, _ contract.Principal) (WebhookCreatedResponse, error) {
+	return func(ctx context.Context, in CreateWebhookInput, p contract.Principal) (WebhookCreatedResponse, error) {
 		if deps.Engine == nil {
 			return WebhookCreatedResponse{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
 		}
@@ -97,7 +97,7 @@ func webhooksCreateHandler(deps Deps) func(ctx context.Context, in CreateWebhook
 			return WebhookCreatedResponse{}, &contract.Error{Code: contract.CodeBadRequest, Message: "at least one event is required"}
 		}
 		w := &webhook.Webhook{
-			AppID: defaultAppID(deps.Engine),
+			AppID: AppIDFromPrincipal(p, deps.Engine),
 			URL:   url, Events: in.Events, Active: true,
 		}
 		if err := deps.Engine.CreateWebhook(ctx, w); err != nil {
@@ -108,13 +108,16 @@ func webhooksCreateHandler(deps Deps) func(ctx context.Context, in CreateWebhook
 }
 
 func webhooksRotateSecretHandler(deps Deps) func(ctx context.Context, in RotateWebhookSecretInput, _ contract.Principal) (WebhookSecretResponse, error) {
-	return func(ctx context.Context, in RotateWebhookSecretInput, _ contract.Principal) (WebhookSecretResponse, error) {
+	return func(ctx context.Context, in RotateWebhookSecretInput, p contract.Principal) (WebhookSecretResponse, error) {
 		if deps.Engine == nil {
 			return WebhookSecretResponse{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
 		}
 		wid, err := parseWebhookID(in.ID)
 		if err != nil {
 			return WebhookSecretResponse{}, err
+		}
+		if _, scopeErr := scopedWebhook(ctx, deps.Engine, p, wid); scopeErr != nil {
+			return WebhookSecretResponse{}, scopeErr
 		}
 		secret, err := deps.Engine.RotateWebhookSecret(ctx, wid)
 		if err != nil {
@@ -125,7 +128,7 @@ func webhooksRotateSecretHandler(deps Deps) func(ctx context.Context, in RotateW
 }
 
 func webhooksUpdateHandler(deps Deps) func(ctx context.Context, in UpdateWebhookInput, _ contract.Principal) (AckResponse, error) {
-	return func(ctx context.Context, in UpdateWebhookInput, _ contract.Principal) (AckResponse, error) {
+	return func(ctx context.Context, in UpdateWebhookInput, p contract.Principal) (AckResponse, error) {
 		if deps.Engine == nil {
 			return AckResponse{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
 		}
@@ -133,9 +136,9 @@ func webhooksUpdateHandler(deps Deps) func(ctx context.Context, in UpdateWebhook
 		if err != nil {
 			return AckResponse{}, err
 		}
-		current, err := deps.Engine.GetWebhook(ctx, wid)
+		current, err := scopedWebhook(ctx, deps.Engine, p, wid)
 		if err != nil {
-			return AckResponse{}, mapEngineError(err)
+			return AckResponse{}, err
 		}
 		if in.URL != nil {
 			current.URL = *in.URL
@@ -154,12 +157,15 @@ func webhooksUpdateHandler(deps Deps) func(ctx context.Context, in UpdateWebhook
 }
 
 func webhooksDeleteHandler(deps Deps) func(ctx context.Context, in DeleteWebhookInput, _ contract.Principal) (AckResponse, error) {
-	return func(ctx context.Context, in DeleteWebhookInput, _ contract.Principal) (AckResponse, error) {
+	return func(ctx context.Context, in DeleteWebhookInput, p contract.Principal) (AckResponse, error) {
 		if deps.Engine == nil {
 			return AckResponse{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
 		}
 		wid, err := parseWebhookID(in.ID)
 		if err != nil {
+			return AckResponse{}, err
+		}
+		if _, err := scopedWebhook(ctx, deps.Engine, p, wid); err != nil {
 			return AckResponse{}, err
 		}
 		if err := deps.Engine.DeleteWebhook(ctx, wid); err != nil {
@@ -170,7 +176,7 @@ func webhooksDeleteHandler(deps Deps) func(ctx context.Context, in DeleteWebhook
 }
 
 func webhooksDetailHandler(deps Deps) func(ctx context.Context, in GetWebhookInput, _ contract.Principal) (WebhookDetail, error) {
-	return func(ctx context.Context, in GetWebhookInput, _ contract.Principal) (WebhookDetail, error) {
+	return func(ctx context.Context, in GetWebhookInput, p contract.Principal) (WebhookDetail, error) {
 		if deps.Engine == nil {
 			return WebhookDetail{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
 		}
@@ -178,9 +184,9 @@ func webhooksDetailHandler(deps Deps) func(ctx context.Context, in GetWebhookInp
 		if err != nil {
 			return WebhookDetail{}, err
 		}
-		w, err := deps.Engine.GetWebhook(ctx, wid)
+		w, err := scopedWebhook(ctx, deps.Engine, p, wid)
 		if err != nil {
-			return WebhookDetail{}, mapEngineError(err)
+			return WebhookDetail{}, err
 		}
 		return WebhookDetail{
 			WebhookSummary: projectWebhook(w),

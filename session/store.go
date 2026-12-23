@@ -92,3 +92,12 @@ type Store interface {
 	// of one per attempt. The token must already be in the revoked set.
 	MarkRefreshTokenReplayed(ctx context.Context, tokenHash string) (firstReplay bool, err error)
 }
+
+// AppLister is implemented by stores that can list one app's sessions. It is
+// optional, so a store written against Store keeps compiling: without it the
+// engine lists sessions across apps and drops the foreign ones, which can miss
+// an app's older sessions on a busy deployment.
+type AppLister interface {
+	// ListAppSessions returns the app's most recent sessions, up to limit.
+	ListAppSessions(ctx context.Context, appID id.AppID, limit int) ([]*Session, error)
+}

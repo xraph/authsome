@@ -10,10 +10,10 @@ contributor:
   # through regardless of active app).
 
 intents:
-  - { name: apikeys.list,   kind: query,   version: 1, capability: read  }
-  - { name: apikeys.detail, kind: query,   version: 1, capability: read  }
-  - { name: apikeys.create, kind: command, version: 1, capability: write, invalidates: [apikeys.list] }
-  - { name: apikeys.revoke, kind: command, version: 1, capability: write, invalidates: [apikeys.list, apikeys.detail] }
+  - { name: apikeys.list,   kind: query,   version: 1, capability: read, requires: { all: ["scope:apikey.admin"] } }
+  - { name: apikeys.detail, kind: query,   version: 1, capability: read, requires: { all: ["scope:apikey.admin"] } }
+  - { name: apikeys.create, kind: command, version: 1, capability: write, invalidates: [apikeys.list], requires: { all: ["scope:apikey.admin"] } }
+  - { name: apikeys.revoke, kind: command, version: 1, capability: write, invalidates: [apikeys.list, apikeys.detail], requires: { all: ["scope:apikey.admin"] } }
 
 queries:
   apikeyList:

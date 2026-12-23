@@ -1035,6 +1035,36 @@ func (e *Engine) ListAllSessions(ctx context.Context, limit int) ([]*session.Ses
 	return e.store.ListSessions(ctx, limit)
 }
 
+// foreignRowScan is how many rows across every app the engine reads to answer
+// for one app when the store has no app-scoped list.
+const foreignRowScan = 10000
+
+// ListAppSessions returns the app's most recent sessions, up to limit.
+func (e *Engine) ListAppSessions(ctx context.Context, appID id.AppID, limit int) ([]*session.Session, error) {
+	if lister, ok := UnwrapStore(e.store).(session.AppLister); ok {
+		return lister.ListAppSessions(ctx, appID, limit)
+	}
+	all, err := e.store.ListSessions(ctx, foreignRowScan)
+	if err != nil {
+		return nil, err
+	}
+	return firstOfApp(all, appID, limit, func(s *session.Session) id.AppID { return s.AppID }), nil
+}
+
+// firstOfApp returns the first limit rows that belong to appID.
+func firstOfApp[T any](all []T, appID id.AppID, limit int, appOf func(T) id.AppID) []T {
+	out := make([]T, 0)
+	for _, row := range all {
+		if limit > 0 && len(out) == limit {
+			break
+		}
+		if appOf(row) == appID {
+			out = append(out, row)
+		}
+	}
+	return out
+}
+
 // RevokeSession deletes a specific session.
 func (e *Engine) RevokeSession(ctx context.Context, sessionID id.SessionID) error {
 	sess, err := e.store.GetSession(ctx, sessionID)
@@ -2121,6 +2151,18 @@ func (e *Engine) ListUserDevices(ctx context.Context, userID id.UserID) ([]*devi
 // ListAllDevices returns the most recent devices across all users, up to limit.
 func (e *Engine) ListAllDevices(ctx context.Context, limit int) ([]*device.Device, error) {
 	return e.store.ListDevices(ctx, limit)
+}
+
+// ListAppDevices returns the app's most recently seen devices, up to limit.
+func (e *Engine) ListAppDevices(ctx context.Context, appID id.AppID, limit int) ([]*device.Device, error) {
+	if lister, ok := UnwrapStore(e.store).(device.AppLister); ok {
+		return lister.ListAppDevices(ctx, appID, limit)
+	}
+	all, err := e.store.ListDevices(ctx, foreignRowScan)
+	if err != nil {
+		return nil, err
+	}
+	return firstOfApp(all, appID, limit, func(d *device.Device) id.AppID { return d.AppID }), nil
 }
 
 // GetDevice returns a device by ID.

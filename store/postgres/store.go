@@ -577,6 +577,29 @@ func (s *Store) ListSessions(ctx context.Context, limit int) ([]*session.Session
 	return result, nil
 }
 
+// ListAppSessions implements session.AppLister.
+func (s *Store) ListAppSessions(ctx context.Context, appID id.AppID, limit int) ([]*session.Session, error) {
+	var models []SessionModel
+	q := s.pg.NewSelect(&models).
+		Where("app_id = ?", appID.String()).
+		OrderExpr("created_at DESC")
+	if limit > 0 {
+		q = q.Limit(limit)
+	}
+	if err := q.Scan(ctx); err != nil {
+		return nil, pgError(err)
+	}
+	result := make([]*session.Session, 0, len(models))
+	for i := range models {
+		sess, err := toSession(&models[i])
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, sess)
+	}
+	return result, nil
+}
+
 // ──────────────────────────────────────────────────
 // Account store (verification + password reset)
 // ──────────────────────────────────────────────────
@@ -1032,6 +1055,29 @@ func (s *Store) ListUserDevices(ctx context.Context, userID id.UserID) ([]*devic
 func (s *Store) ListDevices(ctx context.Context, limit int) ([]*device.Device, error) {
 	var models []DeviceModel
 	q := s.pg.NewSelect(&models).
+		OrderExpr("last_seen_at DESC")
+	if limit > 0 {
+		q = q.Limit(limit)
+	}
+	if err := q.Scan(ctx); err != nil {
+		return nil, pgError(err)
+	}
+	result := make([]*device.Device, 0, len(models))
+	for i := range models {
+		d, err := toDevice(&models[i])
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, d)
+	}
+	return result, nil
+}
+
+// ListAppDevices implements device.AppLister.
+func (s *Store) ListAppDevices(ctx context.Context, appID id.AppID, limit int) ([]*device.Device, error) {
+	var models []DeviceModel
+	q := s.pg.NewSelect(&models).
+		Where("app_id = ?", appID.String()).
 		OrderExpr("last_seen_at DESC")
 	if limit > 0 {
 		q = q.Limit(limit)

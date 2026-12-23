@@ -28,7 +28,7 @@ type DeviceSummary struct {
 // DeviceListInput optionally narrows the list to a single user; this is
 // how the rich user-detail page's embedded devices table binds
 // (params: { userId: { from: route.id } }). When unset the handler
-// returns the global recent-devices window.
+// returns the active app's recent-devices window.
 type DeviceListInput struct {
 	UserID string `json:"userId,omitempty"`
 	Limit  int    `json:"limit,omitempty"`
@@ -47,10 +47,11 @@ type DeleteDeviceInput struct {
 }
 
 func devicesListHandler(deps Deps) func(ctx context.Context, in DeviceListInput, _ contract.Principal) (DeviceListResponse, error) {
-	return func(ctx context.Context, in DeviceListInput, _ contract.Principal) (DeviceListResponse, error) {
+	return func(ctx context.Context, in DeviceListInput, p contract.Principal) (DeviceListResponse, error) {
 		if deps.Engine == nil {
 			return DeviceListResponse{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
 		}
+		active := AppIDFromPrincipal(p, deps.Engine)
 		var (
 			list []*device.Device
 			err  error
@@ -66,25 +67,24 @@ func devicesListHandler(deps Deps) func(ctx context.Context, in DeviceListInput,
 			if limit <= 0 {
 				limit = 100
 			}
-			list, err = deps.Engine.ListAllDevices(ctx, limit)
+			list, err = deps.Engine.ListAppDevices(ctx, active, limit)
 		}
 		if err != nil {
 			return DeviceListResponse{}, mapEngineError(err)
 		}
 		out := DeviceListResponse{Devices: make([]DeviceSummary, 0, len(list))}
 		for _, d := range list {
-			out.Devices = append(out.Devices, projectDevice(d))
+			if d.AppID == active {
+				out.Devices = append(out.Devices, projectDevice(d))
+			}
 		}
 		return out, nil
 	}
 }
 
-// devicesDetailHandler reads a single device via the engine's combined
-// store. engine.Store() returns a Store interface that embeds
-// device.Store, so GetDevice is directly callable — no engine wrapper
-// needed.
+// devicesDetailHandler reads a single device of the active app.
 func devicesDetailHandler(deps Deps) func(ctx context.Context, in GetDeviceInput, _ contract.Principal) (DeviceSummary, error) {
-	return func(ctx context.Context, in GetDeviceInput, _ contract.Principal) (DeviceSummary, error) {
+	return func(ctx context.Context, in GetDeviceInput, p contract.Principal) (DeviceSummary, error) {
 		if deps.Engine == nil {
 			return DeviceSummary{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
 		}
@@ -92,21 +92,24 @@ func devicesDetailHandler(deps Deps) func(ctx context.Context, in GetDeviceInput
 		if err != nil {
 			return DeviceSummary{}, err
 		}
-		d, err := deps.Engine.Store().GetDevice(ctx, did)
+		d, err := scopedDevice(ctx, deps.Engine, p, did)
 		if err != nil {
-			return DeviceSummary{}, mapEngineError(err)
+			return DeviceSummary{}, err
 		}
 		return projectDevice(d), nil
 	}
 }
 
 func devicesTrustHandler(deps Deps) func(ctx context.Context, in TrustDeviceInput, _ contract.Principal) (AckResponse, error) {
-	return func(ctx context.Context, in TrustDeviceInput, _ contract.Principal) (AckResponse, error) {
+	return func(ctx context.Context, in TrustDeviceInput, p contract.Principal) (AckResponse, error) {
 		if deps.Engine == nil {
 			return AckResponse{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
 		}
 		did, err := parseDeviceID(in.ID)
 		if err != nil {
+			return AckResponse{}, err
+		}
+		if _, err := scopedDevice(ctx, deps.Engine, p, did); err != nil {
 			return AckResponse{}, err
 		}
 		if _, err := deps.Engine.TrustDevice(ctx, did); err != nil {
@@ -117,12 +120,15 @@ func devicesTrustHandler(deps Deps) func(ctx context.Context, in TrustDeviceInpu
 }
 
 func devicesDeleteHandler(deps Deps) func(ctx context.Context, in DeleteDeviceInput, _ contract.Principal) (AckResponse, error) {
-	return func(ctx context.Context, in DeleteDeviceInput, _ contract.Principal) (AckResponse, error) {
+	return func(ctx context.Context, in DeleteDeviceInput, p contract.Principal) (AckResponse, error) {
 		if deps.Engine == nil {
 			return AckResponse{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
 		}
 		did, err := parseDeviceID(in.ID)
 		if err != nil {
+			return AckResponse{}, err
+		}
+		if _, err := scopedDevice(ctx, deps.Engine, p, did); err != nil {
 			return AckResponse{}, err
 		}
 		if err := deps.Engine.DeleteDevice(ctx, did); err != nil {

@@ -50,6 +50,36 @@ Existing rows are backfilled during the migration.
 
 ### Security
 
+- The dashboard's admin intents now check who is calling. None of them did,
+  and `Dashboard.RequiredRoles` is empty by default, so any signed-in user
+  of any app could read and change users, sessions, roles, apps and
+  settings, and could give themselves `platform-owner`. The standalone
+  contract endpoint, `<basePath>/_forge/contract/dispatch`, resolves no
+  session, so there the same intents answered callers who had not signed in
+  at all. Every authsome and plugin intent outside the sign-in and setup
+  pages now requires the `<contributor>.admin` scope (`authsome.admin`,
+  `organization.admin`, `waitlist.admin` and so on). `platform-owner`,
+  `platform-admin`, `owner` and `admin` already hold it. Upgrade promptly,
+  and if either endpoint was reachable by people you do not trust, review
+  who holds `platform-owner` and `platform-admin`, and your webhooks, API
+  keys and OAuth clients.
+- The dashboard acts on the active app only. Users, sessions, devices,
+  environments, webhooks, roles, forms, credentials, the overview,
+  organizations and waitlist entries used the platform app or loaded a row
+  by its ID whatever app it belonged to. Another app's row now answers
+  `NOT_FOUND`, exactly as a missing one does, and lists and counts cover
+  the active app.
+- Work that reaches past one app needs `platform-owner` or `platform-admin`
+  on the platform app: creating and deleting apps, seeing or switching to
+  an app other than your own, changing an app's slug, updating the platform
+  app, and changing the platform app's roles or who holds them.
+- `roles.assign` applies the REST API's ceilings. Only an owner may grant
+  ownership or change their own roles, and nobody may grant a role that
+  confers more than they hold.
+- Settings writes and reads refuse an `appId` other than the active app, and
+  an organization or user outside it. Global settings can only be changed by
+  a `platform-owner`. `settings.detail` no longer returns the value of a
+  setting marked sensitive.
 - API keys stay inside their app. The dashboard's key detail and revoke
   (`apikeys.detail`, `apikeys.revoke`) loaded a key by ID without comparing
   its app with the one in use, so a dashboard user in one app could read or
@@ -70,6 +100,27 @@ Existing rows are backfilled during the migration.
 - Both the built-in stores and the Keysmith-backed one were affected. The
   checks sit in front of the store, so upgrading Keysmith alone does not
   fix this.
+
+What to change when you upgrade:
+
+- Someone who used the dashboard's admin pages without an admin role loses
+  them. Give them `admin` or `owner` in their app, or grant the scope to a
+  role they hold with `Dashboard.RoleScopes`, for example
+  `{"support": ["authsome.admin"]}`. A plugin's pages need that plugin's
+  own scope.
+- An operator who holds only `admin` or `owner` on the platform app can no
+  longer manage other apps or platform roles. Give them `platform-admin` or
+  `platform-owner`.
+- A dashboard that reaches authsome over the standalone contract endpoint
+  has its admin intents refused, because that endpoint cannot tell who is
+  asking. Serve authsome's pages from a dashboard in the same process as
+  the engine.
+- To work on a tenant, switch the dashboard to it first. Calls that relied
+  on the platform app being the default now act on the active app.
+- A custom store keeps compiling. Per-app lists use the optional
+  `session.AppLister` and `device.AppLister` interfaces, which all four
+  built-in stores implement. Without them authsome filters the 10,000 most
+  recent rows.
 
 ## v1.12.2 (unreleased)
 

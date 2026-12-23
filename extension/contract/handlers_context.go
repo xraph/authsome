@@ -11,9 +11,11 @@
 //   - environments.switch (command): same shape, writes
 //     `authsome_env` with the environment ID.
 //
-// The cookies are a request, not a grant. The switch commands only
-// check that the ID names a real app or environment. The decision is
-// made on every later request by the dashboard's auth checker
+// The cookies are a request, not a grant. The switch commands refuse an
+// app the operator may not act in and an environment of another app, with
+// the same answer as one that does not exist, but that only saves the
+// operator from a cookie that would do nothing. The decision is made on
+// every later request by the dashboard's auth checker
 // (authChecker.CheckAuth in the extension package), which reads the
 // cookies back and projects them onto the principal's "app_id" and
 // "env_id" claims only when the session is allowed to act there:
@@ -61,8 +63,8 @@ type AppContextResponse struct {
 	CurrentApp *SwitcherApp `json:"currentApp,omitempty"`
 	// CurrentEnv is the active environment (when set via cookie).
 	CurrentEnv *SwitcherEnv `json:"currentEnv,omitempty"`
-	// AvailableApps is the global list of apps the switcher renders.
-	// Filtering by user permissions can land in a later iteration.
+	// AvailableApps is the list of apps the switcher renders: every app for
+	// an operator with a cross-app role, otherwise only the active one.
 	AvailableApps []SwitcherApp `json:"availableApps"`
 	// AvailableEnvs is the list of environments for the current app.
 	AvailableEnvs []SwitcherEnv `json:"availableEnvs"`
@@ -110,7 +112,7 @@ func appsContextHandler(deps Deps) func(ctx context.Context, _ struct{}, p contr
 			return AppContextResponse{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
 		}
 
-		apps, err := eng.ListApps(ctx)
+		apps, err := visibleApps(ctx, eng, p)
 		if err != nil {
 			return AppContextResponse{}, mapEngineError(err)
 		}
@@ -169,7 +171,7 @@ func appsContextHandler(deps Deps) func(ctx context.Context, _ struct{}, p contr
 }
 
 func appsSwitchHandler(deps Deps) func(ctx context.Context, in AppSwitchInput, _ contract.Principal) (SwitchResponse, error) {
-	return func(ctx context.Context, in AppSwitchInput, _ contract.Principal) (SwitchResponse, error) {
+	return func(ctx context.Context, in AppSwitchInput, p contract.Principal) (SwitchResponse, error) {
 		if deps.Engine == nil {
 			return SwitchResponse{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
 		}
@@ -189,6 +191,9 @@ func appsSwitchHandler(deps Deps) func(ctx context.Context, in AppSwitchInput, _
 		appID, err := id.ParseAppID(raw)
 		if err != nil {
 			return SwitchResponse{}, &contract.Error{Code: contract.CodeBadRequest, Message: "invalid app id: " + err.Error()}
+		}
+		if !mayActInApp(p, deps.Engine, appID) {
+			return SwitchResponse{}, notFound()
 		}
 		if _, err := deps.Engine.GetApp(ctx, appID); err != nil {
 			return SwitchResponse{}, mapEngineError(err)
@@ -223,12 +228,8 @@ func environmentsSwitchHandler(deps Deps) func(ctx context.Context, in EnvSwitch
 		}
 		// Validate the env exists and belongs to the principal's current
 		// app — guards against a stale envID from a previous app switch.
-		env, err := deps.Engine.GetEnvironment(ctx, envID)
-		if err != nil {
-			return SwitchResponse{}, mapEngineError(err)
-		}
-		if appID := AppIDFromPrincipal(p, deps.Engine); !appID.IsNil() && env.AppID != appID {
-			return SwitchResponse{}, &contract.Error{Code: contract.CodeBadRequest, Message: "environment does not belong to the current app"}
+		if _, err := scopedEnv(ctx, deps.Engine, p, envID); err != nil {
+			return SwitchResponse{}, err
 		}
 		writeSwitcherCookie(httpRes, httpReq, EnvSwitcherCookie, envID.String(), secureForRequest(httpReq, deps))
 		return SwitchResponse{OK: true}, nil

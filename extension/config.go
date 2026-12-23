@@ -143,6 +143,11 @@ type DashboardIntegrationConfig struct {
 	// dashExt.SetRequiredRoles in RegisterDashboardAuth so the principal
 	// endpoint returns 403 PERMISSION_DENIED for anyone without them and
 	// the React shell renders an "access denied" panel.
+	//
+	// This is about who gets a dashboard at all. It is not what protects
+	// authsome's own intents: those need the "authsome.admin" scope (or a
+	// plugin's "<name>.admin"), which owners and admins hold and RoleScopes
+	// can grant, whether or not RequiredRoles is set.
 	RequiredRoles []string `json:"required_roles" mapstructure:"required_roles" yaml:"required_roles"`
 
 	// RoleScopes grants dashboard scopes to operators holding a role, on
@@ -150,8 +155,9 @@ type DashboardIntegrationConfig struct {
 	// strings an extension can name in a `requires` predicate as
 	// "scope:<value>". Use it for roles that are not admins but should
 	// still reach one extension's gated intents, for example
-	// {"auditor": ["chronicle.admin"]}. See dashboard_identity.go for the
-	// whole mapping.
+	// {"auditor": ["chronicle.admin"]}. Granting "authsome.admin" opens
+	// authsome's own user, session, role and settings pages for the
+	// operator's app. See dashboard_identity.go for the whole mapping.
 	RoleScopes map[string][]string `json:"role_scopes" mapstructure:"role_scopes" yaml:"role_scopes"`
 }
 

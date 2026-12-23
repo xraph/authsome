@@ -11,16 +11,16 @@ contributor:
   # plugin enabled).
 
 intents:
-  - { name: orgs.list,         kind: query,   version: 1, capability: read  }
-  - { name: orgs.detail,       kind: query,   version: 1, capability: read  }
-  - { name: orgs.create,       kind: command, version: 1, capability: write, invalidates: [orgs.list] }
-  - { name: orgs.update,       kind: command, version: 1, capability: write, invalidates: [orgs.list, orgs.detail] }
-  - { name: orgs.delete,       kind: command, version: 1, capability: write, invalidates: [orgs.list] }
-  - { name: orgs.members,      kind: query,   version: 1, capability: read  }
-  - { name: orgs.addMember,    kind: command, version: 1, capability: write, invalidates: [orgs.members] }
-  - { name: orgs.removeMember, kind: command, version: 1, capability: write, invalidates: [orgs.members] }
-  - { name: orgs.invitations,  kind: query,   version: 1, capability: read  }
-  - { name: orgs.createInvitation, kind: command, version: 1, capability: write, invalidates: [orgs.invitations] }
+  - { name: orgs.list,         kind: query,   version: 1, capability: read, requires: { all: ["scope:organization.admin"] } }
+  - { name: orgs.detail,       kind: query,   version: 1, capability: read, requires: { all: ["scope:organization.admin"] } }
+  - { name: orgs.create,       kind: command, version: 1, capability: write, invalidates: [orgs.list], requires: { all: ["scope:organization.admin"] } }
+  - { name: orgs.update,       kind: command, version: 1, capability: write, invalidates: [orgs.list, orgs.detail], requires: { all: ["scope:organization.admin"] } }
+  - { name: orgs.delete,       kind: command, version: 1, capability: write, invalidates: [orgs.list], requires: { all: ["scope:organization.admin"] } }
+  - { name: orgs.members,      kind: query,   version: 1, capability: read, requires: { all: ["scope:organization.admin"] } }
+  - { name: orgs.addMember,    kind: command, version: 1, capability: write, invalidates: [orgs.members], requires: { all: ["scope:organization.admin"] } }
+  - { name: orgs.removeMember, kind: command, version: 1, capability: write, invalidates: [orgs.members], requires: { all: ["scope:organization.admin"] } }
+  - { name: orgs.invitations,  kind: query,   version: 1, capability: read, requires: { all: ["scope:organization.admin"] } }
+  - { name: orgs.createInvitation, kind: command, version: 1, capability: write, invalidates: [orgs.invitations], requires: { all: ["scope:organization.admin"] } }
 
 queries:
   orgList:

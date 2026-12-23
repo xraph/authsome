@@ -4,7 +4,7 @@
 // surface (users, active sessions, devices, plugins) in a single
 // payload so the React shell makes one request rather than four.
 // overview.recentSignups returns the top-N most recently created users
-// for the dashboard.recentlist widget.
+// for the dashboard.recentlist widget. Both describe the active app.
 package contract
 
 import (
@@ -50,19 +50,20 @@ type RecentSignupsResponse struct {
 // ────────────────────────────────────────────────────────────────────
 
 func overviewStatsHandler(deps Deps) func(ctx context.Context, _ struct{}, _ contract.Principal) (OverviewStats, error) {
-	return func(ctx context.Context, _ struct{}, _ contract.Principal) (OverviewStats, error) {
+	return func(ctx context.Context, _ struct{}, p contract.Principal) (OverviewStats, error) {
 		eng := deps.Engine
 		if eng == nil {
 			return OverviewStats{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
 		}
 
+		appID := AppIDFromPrincipal(p, eng)
 		out := OverviewStats{}
 
 		// Users — Limit:1 keeps the payload tiny; Total is computed
 		// server-side regardless of Limit (the engine fills it from the
 		// underlying count query).
 		userList, err := eng.AdminListUsers(ctx, &user.Query{
-			AppID: defaultAppID(eng),
+			AppID: appID,
 			Limit: 1,
 		})
 		if err != nil {
@@ -74,14 +75,14 @@ func overviewStatsHandler(deps Deps) func(ctx context.Context, _ struct{}, _ con
 		// honest on busy deployments. The engine doesn't expose a
 		// dedicated count today; len() of the listing is the cheapest
 		// approximation that doesn't require a new admin endpoint.
-		sessions, err := eng.ListAllSessions(ctx, 10000)
+		sessions, err := eng.ListAppSessions(ctx, appID, 10000)
 		if err != nil {
 			return OverviewStats{}, mapEngineError(err)
 		}
 		out.Sessions = len(sessions)
 
 		// Devices — same limit/approximation as sessions.
-		devices, err := eng.ListAllDevices(ctx, 10000)
+		devices, err := eng.ListAppDevices(ctx, appID, 10000)
 		if err != nil {
 			return OverviewStats{}, mapEngineError(err)
 		}
@@ -97,7 +98,7 @@ func overviewStatsHandler(deps Deps) func(ctx context.Context, _ struct{}, _ con
 }
 
 func overviewRecentSignupsHandler(deps Deps) func(ctx context.Context, in RecentSignupsInput, _ contract.Principal) (RecentSignupsResponse, error) {
-	return func(ctx context.Context, in RecentSignupsInput, _ contract.Principal) (RecentSignupsResponse, error) {
+	return func(ctx context.Context, in RecentSignupsInput, p contract.Principal) (RecentSignupsResponse, error) {
 		eng := deps.Engine
 		if eng == nil {
 			return RecentSignupsResponse{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
@@ -107,7 +108,7 @@ func overviewRecentSignupsHandler(deps Deps) func(ctx context.Context, in Recent
 			limit = 10
 		}
 		list, err := eng.AdminListUsers(ctx, &user.Query{
-			AppID: defaultAppID(eng),
+			AppID: AppIDFromPrincipal(p, eng),
 			Limit: limit,
 		})
 		if err != nil {

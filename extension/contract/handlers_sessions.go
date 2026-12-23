@@ -1,10 +1,9 @@
 // handlers_sessions.go: Phase C.3 — Sessions dashboard.
 //
 // sessions.list takes a userID (typically supplied by the parent users
-// row when the page is rendered as a drill-down). For the standalone
-// /sessions index page, callers pass the userID explicitly or leave
-// blank to receive an empty list — the engine doesn't expose a global
-// session listing.
+// row when the page is rendered as a drill-down). Left blank, as on the
+// standalone /sessions index page, it returns the active app's most
+// recent sessions. Every operation is scoped to that app (see scope.go).
 package contract
 
 import (
@@ -63,10 +62,11 @@ type BulkRevokeResponse struct {
 }
 
 func sessionsListHandler(deps Deps) func(ctx context.Context, in SessionsListInput, _ contract.Principal) (SessionsListResponse, error) {
-	return func(ctx context.Context, in SessionsListInput, _ contract.Principal) (SessionsListResponse, error) {
+	return func(ctx context.Context, in SessionsListInput, p contract.Principal) (SessionsListResponse, error) {
 		if deps.Engine == nil {
 			return SessionsListResponse{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
 		}
+		active := AppIDFromPrincipal(p, deps.Engine)
 		var (
 			list []*session.Session
 			err  error
@@ -78,18 +78,21 @@ func sessionsListHandler(deps Deps) func(ctx context.Context, in SessionsListInp
 			}
 			list, err = deps.Engine.ListSessions(ctx, uid)
 		} else {
-			// No userID supplied → return the recent global window.
+			// No userID supplied, so return the active app's recent window.
 			limit := in.Limit
 			if limit <= 0 {
 				limit = 100
 			}
-			list, err = deps.Engine.ListAllSessions(ctx, limit)
+			list, err = deps.Engine.ListAppSessions(ctx, active, limit)
 		}
 		if err != nil {
 			return SessionsListResponse{}, mapEngineError(err)
 		}
 		out := SessionsListResponse{Sessions: make([]SessionSummary, 0, len(list))}
 		for _, s := range list {
+			if s.AppID != active {
+				continue
+			}
 			out.Sessions = append(out.Sessions, SessionSummary{
 				ID: s.ID.String(), UserID: s.UserID.String(),
 				IPAddress: s.IPAddress, UserAgent: s.UserAgent,
@@ -103,12 +106,15 @@ func sessionsListHandler(deps Deps) func(ctx context.Context, in SessionsListInp
 }
 
 func sessionsRevokeHandler(deps Deps) func(ctx context.Context, in RevokeSessionInput, _ contract.Principal) (AckResponse, error) {
-	return func(ctx context.Context, in RevokeSessionInput, _ contract.Principal) (AckResponse, error) {
+	return func(ctx context.Context, in RevokeSessionInput, p contract.Principal) (AckResponse, error) {
 		if deps.Engine == nil {
 			return AckResponse{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
 		}
 		sid, err := parseSessionID(in.ID)
 		if err != nil {
+			return AckResponse{}, err
+		}
+		if _, err := scopedSession(ctx, deps.Engine, p, sid); err != nil {
 			return AckResponse{}, err
 		}
 		if err := deps.Engine.RevokeSession(ctx, sid); err != nil {
@@ -131,6 +137,9 @@ func sessionsBulkRevokeHandler(deps Deps) func(ctx context.Context, in BulkRevok
 		if err != nil {
 			return BulkRevokeResponse{}, err
 		}
+		if _, scopeErr := scopedUser(ctx, deps.Engine, p, uid); scopeErr != nil {
+			return BulkRevokeResponse{}, scopeErr
+		}
 		n, err := deps.Engine.AdminBulkRevokeSessions(ctx, adminID, uid)
 		if err != nil {
 			return BulkRevokeResponse{}, mapEngineError(err)
@@ -140,7 +149,7 @@ func sessionsBulkRevokeHandler(deps Deps) func(ctx context.Context, in BulkRevok
 }
 
 func sessionsDetailHandler(deps Deps) func(ctx context.Context, in GetSessionInput, _ contract.Principal) (SessionDetail, error) {
-	return func(ctx context.Context, in GetSessionInput, _ contract.Principal) (SessionDetail, error) {
+	return func(ctx context.Context, in GetSessionInput, p contract.Principal) (SessionDetail, error) {
 		if deps.Engine == nil {
 			return SessionDetail{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
 		}
@@ -148,9 +157,9 @@ func sessionsDetailHandler(deps Deps) func(ctx context.Context, in GetSessionInp
 		if err != nil {
 			return SessionDetail{}, err
 		}
-		s, err := deps.Engine.Store().GetSession(ctx, sid)
+		s, err := scopedSession(ctx, deps.Engine, p, sid)
 		if err != nil {
-			return SessionDetail{}, mapEngineError(err)
+			return SessionDetail{}, err
 		}
 		d := SessionDetail{
 			SessionSummary: SessionSummary{

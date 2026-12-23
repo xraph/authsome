@@ -8,12 +8,12 @@ contributor:
   # Library contributor. /waitlist hosts the admin review queue.
 
 intents:
-  - { name: waitlist.list,    kind: query,   version: 1, capability: read  }
-  - { name: waitlist.detail,  kind: query,   version: 1, capability: read  }
-  - { name: waitlist.approve, kind: command, version: 1, capability: write, invalidates: [waitlist.list, waitlist.counts, waitlist.detail] }
-  - { name: waitlist.reject,  kind: command, version: 1, capability: write, invalidates: [waitlist.list, waitlist.counts, waitlist.detail] }
-  - { name: waitlist.delete,  kind: command, version: 1, capability: write, invalidates: [waitlist.list, waitlist.counts] }
-  - { name: waitlist.counts,  kind: query,   version: 1, capability: read  }
+  - { name: waitlist.list,    kind: query,   version: 1, capability: read, requires: { all: ["scope:waitlist.admin"] } }
+  - { name: waitlist.detail,  kind: query,   version: 1, capability: read, requires: { all: ["scope:waitlist.admin"] } }
+  - { name: waitlist.approve, kind: command, version: 1, capability: write, invalidates: [waitlist.list, waitlist.counts, waitlist.detail], requires: { all: ["scope:waitlist.admin"] } }
+  - { name: waitlist.reject,  kind: command, version: 1, capability: write, invalidates: [waitlist.list, waitlist.counts, waitlist.detail], requires: { all: ["scope:waitlist.admin"] } }
+  - { name: waitlist.delete,  kind: command, version: 1, capability: write, invalidates: [waitlist.list, waitlist.counts], requires: { all: ["scope:waitlist.admin"] } }
+  - { name: waitlist.counts,  kind: query,   version: 1, capability: read, requires: { all: ["scope:waitlist.admin"] } }
 
 queries:
   waitlistList:

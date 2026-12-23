@@ -57,6 +57,13 @@ type identityFixture struct {
 
 func newIdentityFixture(t *testing.T, contributors ...string) *identityFixture {
 	t.Helper()
+	return newIdentityFixtureWith(t, contributors)
+}
+
+// newIdentityFixtureWith is newIdentityFixture with extra engine options, for
+// tests that need plugins.
+func newIdentityFixtureWith(t *testing.T, contributors []string, opts ...authsome.Option) *identityFixture {
+	t.Helper()
 	ctx := context.Background()
 
 	w, err := warden.NewEngine(warden.WithStore(wardenmem.New()))
@@ -65,13 +72,14 @@ func newIdentityFixture(t *testing.T, contributors ...string) *identityFixture {
 	cfg := authsome.DefaultConfig()
 	cfg.Password.BcryptCost = bcrypt.MinCost
 
-	eng, err := authsome.NewEngine(authsome.WithChronicle(bridge.NewMemoryChronicle()),
+	eng, err := authsome.NewEngine(append([]authsome.Option{
+		authsome.WithChronicle(bridge.NewMemoryChronicle()),
 		authsome.WithStore(memory.New()),
 		authsome.WithWarden(w),
 		authsome.WithDisableMigrate(),
 		authsome.WithConfig(cfg),
 		authsome.WithBootstrap(),
-	)
+	}, opts...)...)
 	require.NoError(t, err)
 	require.NoError(t, eng.Start(ctx))
 	t.Cleanup(func() { _ = eng.Stop(ctx) })

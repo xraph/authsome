@@ -1,4 +1,8 @@
 // handlers_roles.go: Phase C.4 — Roles & RBAC dashboard.
+//
+// Roles are read and written in the operator's active app. Writes to the
+// platform app's roles need a cross-app role, and a grant is held to the
+// same ceilings as the REST API's (requireAssignable in scope.go).
 package contract
 
 import (
@@ -64,11 +68,11 @@ type UnassignRoleInput struct {
 }
 
 func rolesListHandler(deps Deps) func(ctx context.Context, _ struct{}, _ contract.Principal) (RoleListResponse, error) {
-	return func(ctx context.Context, _ struct{}, _ contract.Principal) (RoleListResponse, error) {
+	return func(ctx context.Context, _ struct{}, p contract.Principal) (RoleListResponse, error) {
 		if deps.Engine == nil {
 			return RoleListResponse{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
 		}
-		list, err := deps.Engine.ListRoles(ctx, defaultAppID(deps.Engine))
+		list, err := deps.Engine.ListRoles(ctx, AppIDFromPrincipal(p, deps.Engine))
 		if err != nil {
 			return RoleListResponse{}, mapEngineError(err)
 		}
@@ -81,7 +85,7 @@ func rolesListHandler(deps Deps) func(ctx context.Context, _ struct{}, _ contrac
 }
 
 func rolesDetailHandler(deps Deps) func(ctx context.Context, in GetRoleInput, _ contract.Principal) (RoleDetail, error) {
-	return func(ctx context.Context, in GetRoleInput, _ contract.Principal) (RoleDetail, error) {
+	return func(ctx context.Context, in GetRoleInput, p contract.Principal) (RoleDetail, error) {
 		if deps.Engine == nil {
 			return RoleDetail{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
 		}
@@ -89,11 +93,12 @@ func rolesDetailHandler(deps Deps) func(ctx context.Context, in GetRoleInput, _ 
 		if err != nil {
 			return RoleDetail{}, err
 		}
-		r, err := deps.Engine.GetRole(ctx, defaultAppID(deps.Engine), rid)
+		appID := AppIDFromPrincipal(p, deps.Engine)
+		r, err := deps.Engine.GetRole(ctx, appID, rid)
 		if err != nil {
 			return RoleDetail{}, mapEngineError(err)
 		}
-		perms, _ := deps.Engine.ListRolePermissions(ctx, defaultAppID(deps.Engine), rid) //nolint:errcheck // partial detail is acceptable
+		perms, _ := deps.Engine.ListRolePermissions(ctx, appID, rid) //nolint:errcheck // partial detail is acceptable
 		d := RoleDetail{
 			RoleSummary: projectRoleSummary(r),
 			AppID:       r.AppID,
@@ -101,17 +106,20 @@ func rolesDetailHandler(deps Deps) func(ctx context.Context, in GetRoleInput, _ 
 			ParentID:    r.ParentID,
 			UpdatedAt:   r.UpdatedAt.UTC().Format(time.RFC3339),
 		}
-		for _, p := range perms {
-			d.Permissions = append(d.Permissions, PermissionRecord{ID: p.ID, Action: p.Action, Resource: p.Resource})
+		for _, perm := range perms {
+			d.Permissions = append(d.Permissions, PermissionRecord{ID: perm.ID, Action: perm.Action, Resource: perm.Resource})
 		}
 		return d, nil
 	}
 }
 
 func rolesCreateHandler(deps Deps) func(ctx context.Context, in CreateRoleInput, _ contract.Principal) (AckResponse, error) {
-	return func(ctx context.Context, in CreateRoleInput, _ contract.Principal) (AckResponse, error) {
+	return func(ctx context.Context, in CreateRoleInput, p contract.Principal) (AckResponse, error) {
 		if deps.Engine == nil {
 			return AckResponse{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
+		}
+		if err := requireRoleWrites(p, deps.Engine); err != nil {
+			return AckResponse{}, err
 		}
 		name := strings.TrimSpace(in.Name)
 		slug := strings.TrimSpace(in.Slug)
@@ -120,7 +128,7 @@ func rolesCreateHandler(deps Deps) func(ctx context.Context, in CreateRoleInput,
 		}
 		r := &rbac.Role{
 			Name: name, Slug: slug, Description: in.Description,
-			AppID: defaultAppID(deps.Engine).String(),
+			AppID: AppIDFromPrincipal(p, deps.Engine).String(),
 		}
 		if err := deps.Engine.CreateRole(ctx, r); err != nil {
 			return AckResponse{}, mapEngineError(err)
@@ -130,15 +138,18 @@ func rolesCreateHandler(deps Deps) func(ctx context.Context, in CreateRoleInput,
 }
 
 func rolesUpdateHandler(deps Deps) func(ctx context.Context, in UpdateRoleInput, _ contract.Principal) (AckResponse, error) {
-	return func(ctx context.Context, in UpdateRoleInput, _ contract.Principal) (AckResponse, error) {
+	return func(ctx context.Context, in UpdateRoleInput, p contract.Principal) (AckResponse, error) {
 		if deps.Engine == nil {
 			return AckResponse{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
+		}
+		if err := requireRoleWrites(p, deps.Engine); err != nil {
+			return AckResponse{}, err
 		}
 		rid, err := parseRoleID(in.ID)
 		if err != nil {
 			return AckResponse{}, err
 		}
-		current, err := deps.Engine.GetRole(ctx, defaultAppID(deps.Engine), rid)
+		current, err := deps.Engine.GetRole(ctx, AppIDFromPrincipal(p, deps.Engine), rid)
 		if err != nil {
 			return AckResponse{}, mapEngineError(err)
 		}
@@ -156,15 +167,18 @@ func rolesUpdateHandler(deps Deps) func(ctx context.Context, in UpdateRoleInput,
 }
 
 func rolesDeleteHandler(deps Deps) func(ctx context.Context, in DeleteRoleInput, _ contract.Principal) (AckResponse, error) {
-	return func(ctx context.Context, in DeleteRoleInput, _ contract.Principal) (AckResponse, error) {
+	return func(ctx context.Context, in DeleteRoleInput, p contract.Principal) (AckResponse, error) {
 		if deps.Engine == nil {
 			return AckResponse{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
+		}
+		if err := requireRoleWrites(p, deps.Engine); err != nil {
+			return AckResponse{}, err
 		}
 		rid, err := parseRoleID(in.ID)
 		if err != nil {
 			return AckResponse{}, err
 		}
-		if err := deps.Engine.DeleteRole(ctx, defaultAppID(deps.Engine), rid); err != nil {
+		if err := deps.Engine.DeleteRole(ctx, AppIDFromPrincipal(p, deps.Engine), rid); err != nil {
 			return AckResponse{}, mapEngineError(err)
 		}
 		return AckResponse{OK: true, ID: rid.String()}, nil
@@ -172,9 +186,12 @@ func rolesDeleteHandler(deps Deps) func(ctx context.Context, in DeleteRoleInput,
 }
 
 func rolesAssignHandler(deps Deps) func(ctx context.Context, in AssignRoleInput, _ contract.Principal) (AckResponse, error) {
-	return func(ctx context.Context, in AssignRoleInput, _ contract.Principal) (AckResponse, error) {
+	return func(ctx context.Context, in AssignRoleInput, p contract.Principal) (AckResponse, error) {
 		if deps.Engine == nil {
 			return AckResponse{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
+		}
+		if err := requireRoleWrites(p, deps.Engine); err != nil {
+			return AckResponse{}, err
 		}
 		uid, err := parseUserID(in.UserID)
 		if err != nil {
@@ -184,7 +201,18 @@ func rolesAssignHandler(deps Deps) func(ctx context.Context, in AssignRoleInput,
 		if err != nil {
 			return AckResponse{}, err
 		}
-		if err := deps.Engine.AssignUserRole(ctx, defaultAppID(deps.Engine), &rbac.UserRole{UserID: uid.String(), RoleID: rid.String()}); err != nil {
+		appID := AppIDFromPrincipal(p, deps.Engine)
+		role, err := deps.Engine.GetRole(ctx, appID, rid)
+		if err != nil {
+			return AckResponse{}, mapEngineError(err)
+		}
+		if _, err := scopedUser(ctx, deps.Engine, p, uid); err != nil {
+			return AckResponse{}, err
+		}
+		if err := requireAssignable(ctx, deps.Engine, p, role, uid); err != nil {
+			return AckResponse{}, err
+		}
+		if err := deps.Engine.AssignUserRole(ctx, appID, &rbac.UserRole{UserID: uid.String(), RoleID: rid.String()}); err != nil {
 			return AckResponse{}, mapEngineError(err)
 		}
 		return AckResponse{OK: true, ID: rid.String()}, nil
@@ -192,9 +220,12 @@ func rolesAssignHandler(deps Deps) func(ctx context.Context, in AssignRoleInput,
 }
 
 func rolesUnassignHandler(deps Deps) func(ctx context.Context, in UnassignRoleInput, _ contract.Principal) (AckResponse, error) {
-	return func(ctx context.Context, in UnassignRoleInput, _ contract.Principal) (AckResponse, error) {
+	return func(ctx context.Context, in UnassignRoleInput, p contract.Principal) (AckResponse, error) {
 		if deps.Engine == nil {
 			return AckResponse{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
+		}
+		if err := requireRoleWrites(p, deps.Engine); err != nil {
+			return AckResponse{}, err
 		}
 		uid, err := parseUserID(in.UserID)
 		if err != nil {
@@ -204,7 +235,11 @@ func rolesUnassignHandler(deps Deps) func(ctx context.Context, in UnassignRoleIn
 		if err != nil {
 			return AckResponse{}, err
 		}
-		if err := deps.Engine.UnassignUserRole(ctx, defaultAppID(deps.Engine), uid, rid); err != nil {
+		appID := AppIDFromPrincipal(p, deps.Engine)
+		if _, err := deps.Engine.GetRole(ctx, appID, rid); err != nil {
+			return AckResponse{}, mapEngineError(err)
+		}
+		if err := deps.Engine.UnassignUserRole(ctx, appID, uid, rid); err != nil {
 			return AckResponse{}, mapEngineError(err)
 		}
 		return AckResponse{OK: true, ID: rid.String()}, nil

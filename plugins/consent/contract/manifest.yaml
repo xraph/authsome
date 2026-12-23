@@ -9,10 +9,10 @@ contributor:
   # admins can audit + revoke consent records app-wide.
 
 intents:
-  - { name: consent.list,         kind: query,   version: 1, capability: read  }
-  - { name: consent.userConsents, kind: query,   version: 1, capability: read  }
-  - { name: consent.grant,        kind: command, version: 1, capability: write, invalidates: [consent.list, consent.userConsents] }
-  - { name: consent.revoke,       kind: command, version: 1, capability: write, invalidates: [consent.list, consent.userConsents] }
+  - { name: consent.list,         kind: query,   version: 1, capability: read, requires: { all: ["scope:consent.admin"] } }
+  - { name: consent.userConsents, kind: query,   version: 1, capability: read, requires: { all: ["scope:consent.admin"] } }
+  - { name: consent.grant,        kind: command, version: 1, capability: write, invalidates: [consent.list, consent.userConsents], requires: { all: ["scope:consent.admin"] } }
+  - { name: consent.revoke,       kind: command, version: 1, capability: write, invalidates: [consent.list, consent.userConsents], requires: { all: ["scope:consent.admin"] } }
 
 queries:
   consentList:

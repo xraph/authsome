@@ -56,7 +56,8 @@ func TestAppsSwitch_WritesTheAppCookieAndClearsTheEnv(t *testing.T) {
 	require.NoError(t, eng.CreateApp(context.Background(), tenant))
 
 	ctx, w := switchCtx(t)
-	got, err := appsSwitchHandler(Deps{Engine: eng})(ctx, AppSwitchInput{AppID: tenant.ID.String()}, dashcontract.Principal{})
+	crossApp := dashcontract.Principal{Claims: map[string]any{ClaimCrossApp: CrossAppAllowed}}
+	got, err := appsSwitchHandler(Deps{Engine: eng})(ctx, AppSwitchInput{AppID: tenant.ID.String()}, crossApp)
 
 	require.NoError(t, err)
 	assert.True(t, got.OK)
@@ -122,6 +123,6 @@ func TestEnvironmentsSwitch_RefusesAnotherAppsEnvironment(t *testing.T) {
 
 	var cerr *dashcontract.Error
 	require.True(t, errors.As(err, &cerr), "want a contract error, got %v", err)
-	assert.Equal(t, dashcontract.CodeBadRequest, cerr.Code)
+	assert.Equal(t, dashcontract.CodeNotFound, cerr.Code, "the same answer as an environment that does not exist")
 	assert.Empty(t, cookiesByName(w), "a refused switch writes no cookie")
 }

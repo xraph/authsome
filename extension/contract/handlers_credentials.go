@@ -1,7 +1,7 @@
 // handlers_credentials.go: Phase C.13 — Credentials dashboard.
 //
 // The credentials page surfaces the SDK-facing identifiers for the
-// platform app: publishable key (safe client-side), app metadata
+// active app: publishable key (safe client-side), app metadata
 // (name/slug/ID), and the active environment. There's no rotate-secret
 // command yet — App rows don't carry a client secret on the
 // authsome.App struct itself; secret-key issuance lives on the apikeys
@@ -32,12 +32,12 @@ type CredentialsDetail struct {
 }
 
 func credentialsDetailHandler(deps Deps) func(ctx context.Context, _ struct{}, _ contract.Principal) (CredentialsDetail, error) {
-	return func(ctx context.Context, _ struct{}, _ contract.Principal) (CredentialsDetail, error) {
+	return func(ctx context.Context, _ struct{}, p contract.Principal) (CredentialsDetail, error) {
 		eng := deps.Engine
 		if eng == nil {
 			return CredentialsDetail{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
 		}
-		appID := defaultAppID(eng)
+		appID := AppIDFromPrincipal(p, eng)
 		a, err := eng.GetApp(ctx, appID)
 		if err != nil {
 			return CredentialsDetail{}, mapEngineError(err)

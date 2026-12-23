@@ -2,11 +2,10 @@
 //
 // Implements the users.* intent surface the React shell binds in its
 // /users page (list + detail drawer + row actions) and /users/:id +
-// /users/create routes. Engine calls run against the platform app:
-// admin operations are scoped to whichever app authsome considers
-// "platform" at handler time (PlatformAppID, with a fallback to the
-// engine config's AppID). The principal's subject becomes the admin
-// actor recorded by the engine's hooks + audit emitter.
+// /users/create routes. Every operation is scoped to the operator's
+// active app (see scope.go): a user of another app answers like one
+// that does not exist. The principal's subject becomes the admin actor
+// recorded by the engine's hooks + audit emitter.
 package contract
 
 import (
@@ -135,13 +134,13 @@ type AckResponse struct {
 // ────────────────────────────────────────────────────────────────────
 
 func usersListHandler(deps Deps) func(ctx context.Context, in ListUsersInput, p contract.Principal) (UsersListResponse, error) {
-	return func(ctx context.Context, in ListUsersInput, _ contract.Principal) (UsersListResponse, error) {
+	return func(ctx context.Context, in ListUsersInput, p contract.Principal) (UsersListResponse, error) {
 		eng := deps.Engine
 		if eng == nil {
 			return UsersListResponse{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
 		}
 		q := &user.Query{
-			AppID:  defaultAppID(eng),
+			AppID:  AppIDFromPrincipal(p, eng),
 			Email:  strings.TrimSpace(in.Email),
 			Cursor: in.Cursor,
 			Limit:  in.Limit,
@@ -166,7 +165,7 @@ func usersListHandler(deps Deps) func(ctx context.Context, in ListUsersInput, p 
 }
 
 func usersDetailHandler(deps Deps) func(ctx context.Context, in GetUserInput, p contract.Principal) (UserDetail, error) {
-	return func(ctx context.Context, in GetUserInput, _ contract.Principal) (UserDetail, error) {
+	return func(ctx context.Context, in GetUserInput, p contract.Principal) (UserDetail, error) {
 		eng := deps.Engine
 		if eng == nil {
 			return UserDetail{}, &contract.Error{Code: contract.CodeUnavailable, Message: "auth engine not configured"}
@@ -175,9 +174,9 @@ func usersDetailHandler(deps Deps) func(ctx context.Context, in GetUserInput, p 
 		if err != nil {
 			return UserDetail{}, err
 		}
-		u, err := eng.AdminGetUser(ctx, uid)
+		u, err := scopedUser(ctx, eng, p, uid)
 		if err != nil {
-			return UserDetail{}, mapEngineError(err)
+			return UserDetail{}, err
 		}
 		return projectUserDetail(u), nil
 	}
@@ -200,7 +199,7 @@ func usersCreateHandler(deps Deps) func(ctx context.Context, in CreateUserInput,
 		if in.Password == "" {
 			return AckResponse{}, &contract.Error{Code: contract.CodeBadRequest, Message: "password is required"}
 		}
-		appID := defaultAppID(eng)
+		appID := AppIDFromPrincipal(p, eng)
 		// envID stays empty — engine resolves the default env per app.
 		u, err := eng.AdminCreateUser(ctx, adminID, appID, id.EnvironmentID{}, email, in.Password,
 			strings.TrimSpace(in.FirstName), strings.TrimSpace(in.LastName), strings.TrimSpace(in.Username))
@@ -223,6 +222,9 @@ func usersUpdateHandler(deps Deps) func(ctx context.Context, in UpdateUserInput,
 		}
 		uid, err := parseUserID(in.ID)
 		if err != nil {
+			return AckResponse{}, err
+		}
+		if _, err := scopedUser(ctx, eng, p, uid); err != nil {
 			return AckResponse{}, err
 		}
 		updates := authsome.AdminUserUpdates{
@@ -250,6 +252,9 @@ func usersBanHandler(deps Deps) func(ctx context.Context, in BanUserInput, p con
 		}
 		uid, err := parseUserID(in.ID)
 		if err != nil {
+			return AckResponse{}, err
+		}
+		if _, err := scopedUser(ctx, eng, p, uid); err != nil {
 			return AckResponse{}, err
 		}
 		var expiresAt *time.Time
@@ -281,6 +286,9 @@ func usersUnbanHandler(deps Deps) func(ctx context.Context, in UnbanUserInput, p
 		if err != nil {
 			return AckResponse{}, err
 		}
+		if _, err := scopedUser(ctx, eng, p, uid); err != nil {
+			return AckResponse{}, err
+		}
 		if err := eng.AdminUnbanUser(ctx, adminID, uid); err != nil {
 			return AckResponse{}, mapEngineError(err)
 		}
@@ -300,6 +308,9 @@ func usersDeleteHandler(deps Deps) func(ctx context.Context, in DeleteUserInput,
 		}
 		uid, err := parseUserID(in.ID)
 		if err != nil {
+			return AckResponse{}, err
+		}
+		if _, err := scopedUser(ctx, eng, p, uid); err != nil {
 			return AckResponse{}, err
 		}
 		if err := eng.AdminDeleteUser(ctx, adminID, uid); err != nil {
