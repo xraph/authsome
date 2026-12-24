@@ -11,8 +11,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/xraph/forge/extensions/auth"
+
 	"github.com/xraph/authsome/authprovider"
 	"github.com/xraph/authsome/id"
+	"github.com/xraph/authsome/middleware"
 	"github.com/xraph/authsome/principal"
 	"github.com/xraph/authsome/session"
 	"github.com/xraph/authsome/user"
@@ -127,4 +130,36 @@ func TestSessionProvider_UserSessionWithMissingUserStillFails(t *testing.T) {
 
 	_, err := p.Authenticate(context.Background(), bearerRequest(t, "orphan-token"))
 	require.Error(t, err)
+}
+
+// An OAuth2 client's token carries its user's ID and roles. The provider
+// resolves tokens itself, so it has to leave one alone until a RequireScope
+// route has admitted it.
+func TestSessionProvider_OAuthClientTokenNeedsRequireScope(t *testing.T) {
+	appID, userID := id.NewAppID(), id.NewUserID()
+	sessions := map[string]*session.Session{
+		"own":    {ID: id.NewSessionID(), AppID: appID, UserID: userID, Roles: []string{"owner"}},
+		"client": {ID: id.NewSessionID(), AppID: appID, UserID: userID, Roles: []string{"owner"}, ClientID: "acme", Scopes: []string{"read"}},
+		"machine client": {
+			ID: id.NewSessionID(), AppID: appID, ClientID: "acme", Scopes: []string{"read"},
+			PrincipalKind: principal.KindService, ServiceAccountID: id.NewServiceAccountID(),
+		},
+	}
+	p := authprovider.NewSessionProvider(
+		func(_ context.Context, token string) (*session.Session, error) { return sessions[token], nil },
+		func(context.Context, string) (*user.User, error) { return &user.User{ID: userID, AppID: appID}, nil },
+		log.NewNoopLogger(),
+	)
+
+	_, err := p.Authenticate(context.Background(), bearerRequest(t, "own"))
+	require.NoError(t, err, "the user's own session is untouched")
+
+	for _, token := range []string{"client", "machine client"} {
+		_, err = p.Authenticate(context.Background(), bearerRequest(t, token))
+		require.ErrorIs(t, err, auth.ErrInvalidCredentials, "%s: nothing admitted it", token)
+
+		parked := middleware.WithPendingOAuthSession(context.Background(), &middleware.PendingOAuthSession{Session: sessions[token]})
+		_, err = p.Authenticate(parked, bearerRequest(t, token))
+		require.ErrorIs(t, err, auth.ErrInvalidCredentials, "%s: parked is not admitted", token)
+	}
 }

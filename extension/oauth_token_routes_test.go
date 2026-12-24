@@ -44,8 +44,15 @@ var routeParam = regexp.MustCompile(`:[A-Za-z]+`)
 // extension and tries every route that refuses an anonymous call. The same
 // requests under the user's own session show each route was really reached.
 func TestExtension_OAuthClientTokenReachesNoGuardedRoute(t *testing.T) {
-	for name, jwtTokens := range map[string]bool{"opaque": false, "jwt": true} {
+	for name, tc := range map[string]struct{ jwtTokens, authRegistry bool }{
+		"opaque": {}, "opaque with the auth registry": {authRegistry: true},
+		"jwt": {jwtTokens: true}, "jwt with the auth registry": {jwtTokens: true, authRegistry: true},
+	} {
 		t.Run(name, func(t *testing.T) {
+			jwtTokens, boot := tc.jwtTokens, newFullExtension
+			if tc.authRegistry {
+				boot = newFullExtensionWithAuthRegistry
+			}
 			ctx := context.Background()
 			jwtFmt, err := tokenformat.NewJWT(tokenformat.JWTConfig{
 				SigningMethod: jwt.SigningMethodHS256, SigningKey: []byte("test-signing-key-0123456789abcdef"),
@@ -55,7 +62,7 @@ func TestExtension_OAuthClientTokenReachesNoGuardedRoute(t *testing.T) {
 			if jwtTokens {
 				opts = append(opts, authsome.WithDefaultTokenFormat(jwtFmt))
 			}
-			app, ext := newFullExtension(t, opts...)
+			app, ext := boot(t, opts...)
 			eng := ext.Engine()
 			appID := eng.PlatformAppID()
 			router := app.Router()
