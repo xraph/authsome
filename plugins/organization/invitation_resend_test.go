@@ -276,12 +276,14 @@ func TestRevokeInvitation_firesHook(t *testing.T) {
 	resent := byAction[hook.ActionInvitationResend]
 	require.NotNil(t, resent, "invitation.resent hook did not fire")
 	assert.Equal(t, toResend.ID.String(), resent.ResourceID)
-	assert.Equal(t, o.ID.String(), resent.Tenant)
+	assert.Equal(t, o.AppID.String(), resent.Tenant)
+	assert.Equal(t, o.ID.String(), resent.OrgID)
 	assert.Equal(t, owner.String(), resent.ActorID)
 
 	revoked := byAction[hook.ActionInvitationRevoke]
 	require.NotNil(t, revoked, "invitation.revoked hook did not fire")
 	assert.Equal(t, toRevoke.ID.String(), revoked.ResourceID)
-	assert.Equal(t, o.ID.String(), revoked.Tenant)
+	assert.Equal(t, o.AppID.String(), revoked.Tenant)
+	assert.Equal(t, o.ID.String(), revoked.OrgID)
 	assert.Equal(t, owner.String(), revoked.ActorID)
 }

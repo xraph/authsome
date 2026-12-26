@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	authsome "github.com/xraph/authsome"
+	"github.com/xraph/authsome/bridge"
 	"github.com/xraph/authsome/id"
 	"github.com/xraph/authsome/organization"
 	"github.com/xraph/authsome/session"
@@ -98,6 +99,34 @@ func TestSwitchActiveOrg_pluginMissing_returnsError(t *testing.T) {
 	_, err := eng.SwitchActiveOrg(ctx, sess.ID, id.NewOrgID())
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "organization plugin")
+}
+
+// The record names the session's app as its tenant, so a trail that only takes
+// events for its own app keeps it, and carries the org on its own.
+func TestSwitchActiveOrg_recordsAppAndOrg(t *testing.T) {
+	newOrg := id.NewOrgID()
+	uid := id.NewUserID()
+	for name, org := range map[string]id.OrgID{"switch": newOrg, "clear": {}} {
+		t.Run(name, func(t *testing.T) {
+			mem := bridge.NewMemoryChronicle()
+			eng, store := newTestEngine(t, authsome.WithChronicle(mem), authsome.WithPlugin(&fakeOrgPlugin{
+				orgs: map[string][]id.OrgID{uid.String(): {newOrg}},
+			}))
+			ctx := context.Background()
+			sess := &session.Session{ID: id.NewSessionID(), AppID: id.NewAppID(), UserID: uid, OrgID: id.NewOrgID(), Token: "tok"}
+			require.NoError(t, store.CreateSession(ctx, sess))
+			mem.Reset()
+
+			_, err := eng.SwitchActiveOrg(ctx, sess.ID, org)
+			require.NoError(t, err)
+
+			events := mem.Events()
+			require.Len(t, events, 1)
+			require.Equal(t, sess.AppID.String(), events[0].Tenant)
+			require.Equal(t, org.String(), events[0].OrgID)
+			require.Equal(t, sess.ID.String(), events[0].ResourceID)
+		})
+	}
 }
 
 // newSeedSession persists a fresh session for a synthetic user and

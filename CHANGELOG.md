@@ -3,6 +3,21 @@
 Release notes for the Go module. The GitHub release also lists every commit
 since the last tag; this file says what changes for you when you upgrade.
 
+## v1.13.2
+
+No migrations.
+
+### Fixed
+
+- Switching organization, answering, resending or revoking an invitation, and
+  creating or updating a team now name the app as the event's tenant and the
+  organization in `OrgID`, like every other organization event. They used to
+  send the organization ID as the tenant, so an audit trail that only accepts
+  its own app's events dropped them, and a notification sent when an invitation
+  is accepted went out under the wrong app ID. Deleting a team named neither,
+  and now names both. If you have a hook that reads the organization from
+  `Tenant` on these events, read `OrgID`.
+
 ## v1.13.1
 
 No migrations.

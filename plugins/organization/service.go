@@ -639,7 +639,8 @@ func (p *Plugin) acceptInvitation(ctx context.Context, token string, callerID id
 		Resource:   hook.ResourceInvitation,
 		ResourceID: inv.ID.String(),
 		ActorID:    u.ID.String(),
-		Tenant:     inv.OrgID.String(),
+		Tenant:     p.tenantForOrg(ctx, inv.OrgID),
+		OrgID:      inv.OrgID.String(),
 		Category:   hook.CategoryOrg,
 	})
 	p.relayEvent(ctx, "org.invitation.accepted", inv.OrgID.String(), map[string]string{
@@ -742,7 +743,8 @@ func (p *Plugin) emitInvitationEvent(ctx context.Context, action, relayType stri
 		Resource:   hook.ResourceInvitation,
 		ResourceID: inv.ID.String(),
 		ActorID:    actor,
-		Tenant:     inv.OrgID.String(),
+		Tenant:     p.tenantForOrg(ctx, inv.OrgID),
+		OrgID:      inv.OrgID.String(),
 		Category:   hook.CategoryOrg,
 	})
 	p.relayEvent(ctx, relayType, inv.OrgID.String(), map[string]string{
@@ -787,7 +789,8 @@ func (p *Plugin) declineInvitation(ctx context.Context, token string, callerID i
 		Action:     hook.ActionInvitationDecline,
 		Resource:   hook.ResourceInvitation,
 		ResourceID: inv.ID.String(),
-		Tenant:     inv.OrgID.String(),
+		Tenant:     p.tenantForOrg(ctx, inv.OrgID),
+		OrgID:      inv.OrgID.String(),
 		Category:   hook.CategoryOrg,
 	})
 	p.relayEvent(ctx, "org.invitation.declined", inv.OrgID.String(), map[string]string{
@@ -818,7 +821,8 @@ func (p *Plugin) CreateTeam(ctx context.Context, t *organization.Team) error {
 		Action:     hook.ActionTeamCreate,
 		Resource:   hook.ResourceTeam,
 		ResourceID: t.ID.String(),
-		Tenant:     t.OrgID.String(),
+		Tenant:     p.tenantForOrg(ctx, t.OrgID),
+		OrgID:      t.OrgID.String(),
 		Category:   hook.CategoryOrg,
 	})
 	p.relayEvent(ctx, "org.team.created", t.OrgID.String(), map[string]string{
@@ -845,7 +849,8 @@ func (p *Plugin) UpdateTeam(ctx context.Context, t *organization.Team) error {
 		Action:     hook.ActionTeamUpdate,
 		Resource:   hook.ResourceTeam,
 		ResourceID: t.ID.String(),
-		Tenant:     t.OrgID.String(),
+		Tenant:     p.tenantForOrg(ctx, t.OrgID),
+		OrgID:      t.OrgID.String(),
 		Category:   hook.CategoryOrg,
 	})
 
@@ -854,6 +859,14 @@ func (p *Plugin) UpdateTeam(ctx context.Context, t *organization.Team) error {
 
 // DeleteTeam deletes a team.
 func (p *Plugin) DeleteTeam(ctx context.Context, teamID id.TeamID) error {
+	// Read before the delete, because the event below names the team's org and
+	// app. Deleting a missing team is a no-op on the SQL stores, so a failed read
+	// doesn't stop the delete.
+	var tenant, orgID string
+	if t, err := p.store.GetTeam(ctx, teamID); err == nil && t != nil {
+		tenant, orgID = p.tenantForOrg(ctx, t.OrgID), t.OrgID.String()
+	}
+
 	if err := p.store.DeleteTeam(ctx, teamID); err != nil {
 		return fmt.Errorf("organization: delete team: %w", err)
 	}
@@ -862,6 +875,8 @@ func (p *Plugin) DeleteTeam(ctx context.Context, teamID id.TeamID) error {
 		Action:     hook.ActionTeamDelete,
 		Resource:   hook.ResourceTeam,
 		ResourceID: teamID.String(),
+		Tenant:     tenant,
+		OrgID:      orgID,
 		Category:   hook.CategoryOrg,
 	})
 

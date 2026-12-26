@@ -1034,7 +1034,8 @@ func (e *Engine) SwitchActiveOrg(ctx context.Context, sessionID id.SessionID, ne
 		Resource:   hook.ResourceSession,
 		ResourceID: sess.ID.String(),
 		ActorID:    sess.UserID.String(),
-		Tenant:     newOrgID.String(),
+		Tenant:     sess.AppID.String(),
+		OrgID:      newOrgID.String(),
 		Metadata:   map[string]string{"event": "switch_active_org"},
 		Category:   hook.CategoryAuth,
 	})
