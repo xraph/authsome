@@ -3,6 +3,7 @@ package middleware
 import (
 	"net/http"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/xraph/forge"
@@ -18,8 +19,17 @@ type RateLimitConfig struct {
 	// Window is the sliding window duration.
 	Window time.Duration
 
-	// KeyFunc extracts the rate limit key from the request (default: client IP).
+	// KeyFunc extracts the rate limit key from the request. The default is
+	// the client IP within this middleware's scope (see Scope).
 	KeyFunc func(ctx forge.Context) string
+
+	// Scope names this middleware's budget in the default key. Empty gives
+	// each RateLimit middleware a budget of its own, so routes that share a
+	// limiter store don't share a count: without it every route keyed on
+	// the bare client IP, and three failed sign-ins spent forgot-password's
+	// budget of 3. A middleware mounted on a group is one budget for the
+	// group. Ignored when KeyFunc is set.
+	Scope string
 
 	// FailOpen lets the request through when the limiter returns an error.
 	// Off by default: a limiter that cannot answer refuses with 503, so an
@@ -36,14 +46,23 @@ type RateLimitConfig struct {
 	OnFailOpen func()
 }
 
+// rateLimitScopes numbers the RateLimit middlewares built without a Scope.
+// Routes are registered in the same order on every replica of one build,
+// so replicas sharing a limiter store agree on each route's number.
+var rateLimitScopes atomic.Uint64
+
 // RateLimit returns a middleware that enforces rate limits using the given limiter.
 func RateLimit(limiter ratelimit.Limiter, cfg RateLimitConfig) forge.Middleware {
 	if cfg.KeyFunc == nil {
+		scope := cfg.Scope
+		if scope == "" {
+			scope = "rl" + strconv.FormatUint(rateLimitScopes.Add(1), 10)
+		}
 		cfg.KeyFunc = func(ctx forge.Context) string {
 			// Trusted-proxy-aware client IP: forwarding headers are honored only
 			// when the peer is a trusted proxy, so a direct client cannot mint a
 			// fresh rate-limit bucket per request by spoofing X-Forwarded-For.
-			return ClientIP(ctx.Request())
+			return scope + ":" + ClientIP(ctx.Request())
 		}
 	}
 

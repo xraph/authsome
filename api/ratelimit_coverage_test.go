@@ -68,3 +68,22 @@ func TestChangePassword_IsRateLimited(t *testing.T) {
 	}
 	assert.Equal(t, http.StatusTooManyRequests, last, "the sixth change attempt in a window is refused")
 }
+
+// Every throttled route keys on the client IP. Without a per-route scope
+// they all counted against one bucket, each checking it against its own
+// limit, so a few failed sign-ins used up forgot-password's budget of 3
+// and the reset a person asked for next was refused with 429. Each route
+// has its own budget.
+func TestRateLimit_RoutesDoNotShareABudget(t *testing.T) {
+	h := limitedAPI(t)
+	for i := 0; i < 3; i++ {
+		code := postJSONRaw(t, h, "/v1/signin", `{"email":"nobody@test.com","password":"Wr0ng!Password"}`, nil).Code
+		require.NotEqual(t, http.StatusTooManyRequests, code, "sign-in %d is within its own budget", i+1)
+	}
+
+	code := postJSONRaw(t, h, "/v1/forgot-password", `{"email":"nobody@test.com"}`, nil).Code
+	assert.Equal(t, http.StatusOK, code, "failed sign-ins must not use up forgot-password's budget")
+
+	code = postJSONRaw(t, h, "/v1/reset-password", `{"token":"not-a-real-token","new_password":"An0therStr0ng!Pass"}`, nil).Code
+	assert.NotEqual(t, http.StatusTooManyRequests, code, "sign-ins and a forgot request must not use up reset-password's budget")
+}
